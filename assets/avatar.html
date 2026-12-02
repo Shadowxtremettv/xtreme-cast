@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Xtreme Cast avatar</title>
+<style>html,body{margin:0;height:100%;background:transparent;overflow:hidden}canvas{display:block;width:100%;height:100%}
+#msg{position:absolute;inset:0;display:none;align-items:center;justify-content:center;text-align:center;padding:24px;color:#fff;font:600 22px 'Segoe UI',sans-serif;text-shadow:0 2px 8px #000}</style></head>
+<body><canvas id="c"></canvas><div id="msg"></div>
+<script>
+// Xtreme Cast Live2D avatar: your Live2D model (from the local model library) moved by face tracking from the
+// camera. Used by the editor preview and by the stream (drawn by the hidden overlay browser).
+// ?model=<name>&fps=30&track=1&cam=<camera name>
+const q = new URLSearchParams(location.search);
+const model = q.get("model") || "", fps = Math.max(10, Math.min(60, +q.get("fps") || 30)), track = q.get("track") !== "0", camName = q.get("cam") || "";
+const msg = (t) => { const m = document.getElementById("msg"); m.textContent = t; m.style.display = t ? "flex" : "none"; };
+const script = (src) => new Promise((ok, bad) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => bad(new Error("couldn't load " + src)); document.head.appendChild(s); });
+(async () => {
+  if (!model) return msg("Pick a Live2D model in Properties.");
+  try {
+    await script("https://cubism.live2d.com/sdk-web/cubismcore/live2dcubismcore.min.js");
+    await script("https://cdn.jsdelivr.net/npm/pixi.js@6.5.10/dist/browser/pixi.min.js");
+    await script("https://cdn.jsdelivr.net/npm/pixi-live2d-display@0.4.0/dist/cubism4.min.js");
+  } catch (e) { return msg("Live2D couldn't load (no internet?)."); }
+  let list; try { list = await (await fetch("/live2d/" + encodeURIComponent(model) + "/index.json")).json(); } catch (e) { return msg("That model isn't in your library any more."); }
+  const cv = document.getElementById("c");
+  const app = new PIXI.Application({ view: cv, backgroundAlpha: 0, antialias: true, autoStart: true, resizeTo: window });
+  let m;
+  try { m = await PIXI.live2d.Live2DModel.from("/live2d/" + encodeURIComponent(model) + "/" + encodeURIComponent(list.model), { autoInteract: false }); }
+  catch (e) { return msg("The model couldn't open: " + (e.message || e)); }
+  app.stage.addChild(m);
+  const base = { w: m.width / m.scale.x, h: m.height / m.scale.y };
+  const fit = () => { const k = Math.min(app.renderer.width / base.w, app.renderer.height / base.h) * 0.98; m.scale.set(k); m.x = (app.renderer.width - base.w * k) / 2; m.y = app.renderer.height - base.h * k; };
+  fit(); window.addEventListener("resize", fit);
+  if (!track) return;
+  // Face tracking: MediaPipe Face Landmarker on the camera.
+  let stream;
+  try {
+    let video = { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: fps } };
+    if (camName) {
+      const devs = await navigator.mediaDevices.enumerateDevices();
+      const d = devs.find((x) => x.kind === "videoinput" && x.label === camName);
+      if (d) video.deviceId = { exact: d.deviceId };
+    }
+    stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
+  } catch (e) { msg(""); return; }   // no camera: the model stays still
+  const vid = document.createElement("video"); vid.muted = true; vid.playsInline = true; vid.srcObject = stream; await vid.play();
+  let face;
+  try {
+    const V = "0.10.14", base2 = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@" + V;
+    const mp = await import(base2 + "/vision_bundle.mjs");
+    const files = await mp.FilesetResolver.forVisionTasks(base2 + "/wasm");
+    const o = (d) => ({ baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task", delegate: d }, runningMode: "VIDEO", numFaces: 1, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true });
+    try { face = await mp.FaceLandmarker.createFromOptions(files, o("GPU")); } catch (e) { face = await mp.FaceLandmarker.createFromOptions(files, o("CPU")); }
+  } catch (e) { return; }
+  const P = { ax: 0, ay: 0, az: 0, el: 1, er: 1, mo: 0, mf: 0, bx: 0, by: 0 };
+  const lerp = (a, b, t) => a + (b - a) * t, clamp = (v, a, z) => Math.max(a, Math.min(z, v));
+  const core = m.internalModel.coreModel;
+  m.internalModel.on("beforeModelUpdate", () => {
+    const set = (k, v) => { try { core.setParameterValueById(k, v); } catch (e) {} };
+    set("ParamAngleX", P.ax); set("ParamAngleY", P.ay); set("ParamAngleZ", P.az);
+    set("ParamBodyAngleX", P.ax * 0.35); set("ParamBodyAngleZ", P.az * 0.3);
+    set("ParamEyeLOpen", P.el); set("ParamEyeROpen", P.er);
+    set("ParamEyeBallX", P.bx); set("ParamEyeBallY", P.by);
+    set("ParamMouthOpenY", P.mo); set("ParamMouthForm", P.mf);
+  });
+  let last = 0;
+  const tick = () => {
+    requestAnimationFrame(tick);
+    const now = performance.now();
+    if (now - last < 1000 / fps || vid.readyState < 2) return;
+    last = now;
+    let r; try { r = face.detectForVideo(vid, now); } catch (e) { return; }
+    const mx = r.facialTransformationMatrixes && r.facialTransformationMatrixes[0], b = r.faceBlendshapes && r.faceBlendshapes[0];
+    if (!mx || !b) return;
+    const d = mx.data;
+    const yaw = Math.atan2(-d[8], Math.hypot(d[9], d[10])) * 180 / Math.PI, pitch = Math.atan2(d[9], d[10]) * 180 / Math.PI, roll = Math.atan2(d[1], d[0]) * 180 / Math.PI;
+    const s = {}; for (const c of b.categories) s[c.categoryName] = c.score;
+    // Mirrored like a selfie: your right eye moves the model's left eye.
+    P.ax = lerp(P.ax, clamp(-yaw, -30, 30), .5); P.ay = lerp(P.ay, clamp(pitch, -30, 30), .5); P.az = lerp(P.az, clamp(-roll, -30, 30), .5);
+    P.el = lerp(P.el, clamp(1 - (s.eyeBlinkRight || 0) * 1.25, 0, 1), .7); P.er = lerp(P.er, clamp(1 - (s.eyeBlinkLeft || 0) * 1.25, 0, 1), .7);
+    P.mo = lerp(P.mo, clamp((s.jawOpen || 0) * 1.8, 0, 1), .6);
+    P.mf = lerp(P.mf, clamp(((s.mouthSmileLeft || 0) + (s.mouthSmileRight || 0)) - ((s.mouthFrownLeft || 0) + (s.mouthFrownRight || 0)), -1, 1), .4);
+    P.bx = lerp(P.bx, clamp((s.eyeLookOutRight || 0) - (s.eyeLookInRight || 0), -1, 1), .5);
+    P.by = lerp(P.by, clamp((s.eyeLookUpRight || 0) - (s.eyeLookDownRight || 0), -1, 1), .5);
+  };
+  requestAnimationFrame(tick);
+})();
+</script></body></html>

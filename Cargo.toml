@@ -1,0 +1,77 @@
+[package]
+name = "xtreme-cast"
+version = "0.2.18"
+license = "GPL-3.0-only"
+edition = "2021"
+description = "Xtreme Cast: OBS + Streamlabs-style streaming studio in the Atlas look (prototype)"
+
+[features]
+default = ["desktop"]
+desktop = ["dioxus/desktop"]
+mobile = ["dioxus/mobile"]
+
+[dependencies]
+dioxus = { version = "0.6" }
+tokio = { version = "1", features = ["time"] }
+# In-app updates: HTTPS download, SHA-256 + Ed25519 signature check, JSON
+ureq = { version = "2", default-features = false, features = ["tls"] }
+sha2 = "0.10"
+ed25519-dalek = "2"
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+fastrand = "2"
+# The phone app's own RTMP/RTMPS sender (rtmp.rs): TLS with the same rustls build as the updater
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "0.26"
+# Noise Suppression filter (RNNoise, pure Rust)
+nnnoiseless = { version = "0.5", default-features = false }
+sysinfo = { version = "0.33", default-features = false, features = ["system"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+# Real audio levels for the mixer (WASAPI on Windows, including loopback for desktop audio)
+cpal = "0.15"
+# Unpacks the streaming engine (FFmpeg) the app downloads from Atlas the first time it's needed
+flate2 = "1"
+# Overlays in the stream (overlay.rs): talk to the hidden Edge, decode its pictures
+tungstenite = "0.23"
+png = "0.17"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+# Application Audio Capture: one app's sound only (WASAPI process loopback, Windows 10 2004+)
+wasapi = "0.27"
+# GPU detection from the registry (Lite mode on machines without a real GPU; NVENC encoders)
+winreg = "0.52"
+# Window list for Window / Game Capture (the streaming engine captures windows by title)
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Controls_Dialogs", "Win32_System_Threading", "Win32_System_JobObjects", "Win32_Security", "Win32_System_Memory", "Win32_System_LibraryLoader", "Win32_UI_Input_KeyboardAndMouse", "Win32_Graphics_Gdi", "Win32_Devices_DeviceAndDriverInstallation"] }
+# Spout2 receiving: open the sender's shared DirectX 11 texture (feeds.rs)
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+# Android updates open the .apk link in the browser
+webbrowser = "1"
+# Going live from the phone: camera / microphone permission (Java calls) through the app's Android context
+jni = "0.21"
+ndk-context = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+# Unwind (not abort): a panic in a background thread (audio, updates) stops that thread, not the whole app.
+panic = "unwind"
+
+[profile.wasm-dev]
+inherits = "dev"
+opt-level = 1
+
+[profile.server-dev]
+inherits = "dev"
+
+[profile.android-dev]
+inherits = "dev"
+
+# dioxus-desktop 0.6.3 with one patch: extra WebView2 arguments (camera/screen capture need the app page treated as secure).
+[patch.crates-io]
+dioxus-desktop = { path = "vendor/dioxus-desktop" }

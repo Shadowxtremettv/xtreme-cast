@@ -1,0 +1,12 @@
+[application]
+name = "xtreme-cast"
+default_platform = "desktop"
+
+[web.app]
+title = "Xtreme Cast"
+
+[bundle]
+identifier = "pro.innovativeatlas.xtremecast"
+publisher = "Atlas"
+short_description = "OBS + Streamlabs-style streaming studio in the Atlas look"
+icon = ["assets/icon/png/xtreme-cast-32.png", "assets/icon/png/xtreme-cast-128.png", "assets/icon/png/xtreme-cast-256.png", "assets/icon/xtreme-cast.ico"]

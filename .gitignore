@@ -1,0 +1,8 @@
+# Build output and release files
+/target/
+/dist/
+/streamdeck/*.streamDeckPlugin
+# Local backups
+*.bak
+*.backup*
+*.orig

@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Xtreme Cast: the Atlas "A" in the wordmark's style (white italic letter, violet / pink / gold bars as its
+       crossbar) with a live dot where Atlas has its globe. Flat colors, no glow. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1c1648"/>
+      <stop offset="1" stop-color="#0b0920"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.2" cy="0.12" r="0.8">
+      <stop offset="0" stop-color="#8b5cf6" stop-opacity=".32"/>
+      <stop offset="1" stop-color="#8b5cf6" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="letter" gradientUnits="userSpaceOnUse" x1="0" y1="200" x2="0" y2="824">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#ddd3ff"/>
+    </linearGradient>
+    <clipPath id="tileClip"><rect x="40" y="40" width="944" height="944" rx="216"/></clipPath>
+  </defs>
+
+  <!-- tile -->
+  <rect x="40" y="40" width="944" height="944" rx="216" fill="url(#tile)"/>
+  <g clip-path="url(#tileClip)"><rect width="1024" height="1024" fill="url(#glow)"/></g>
+  <rect x="42" y="42" width="940" height="940" rx="214" fill="none" stroke="#fff" stroke-opacity=".1" stroke-width="4"/>
+
+  <!-- mark -->
+  <g id="mark" transform="translate(-34 34)">
+    <g transform="translate(512 512) skewX(-9) translate(-512 -512)">
+      <!-- the A: a flat-topped inverted V -->
+      <path d="M186 824 L436 200 L588 200 L838 824 L670 824 L512 396 L354 824 Z" fill="url(#letter)"/>
+      <!-- crossbar: the wordmark's three bars, cut out of the letter with a gap of tile color -->
+      <g transform="translate(0 566)">
+        <g stroke="#120e30" stroke-width="22" stroke-linejoin="round" paint-order="stroke">
+          <path d="M268 0 h138 l-32 82 h-138 Z" fill="#8b5cf6" transform="translate(30 0)"/>
+          <path d="M268 0 h138 l-32 82 h-138 Z" fill="#ec4899" transform="translate(180 0)"/>
+          <path d="M268 0 h138 l-32 82 h-138 Z" fill="#f5c76b" transform="translate(330 0)"/>
+        </g>
+      </g>
+    </g>
+    <!-- live dot and broadcast waves where Atlas has its globe -->
+    <circle cx="776" cy="262" r="64" fill="#ff3b5c" stroke="#120e30" stroke-width="18" paint-order="stroke"/>
+    <g fill="none" stroke="#ff8aa0" stroke-linecap="round" stroke-width="34">
+      <path d="M 776 150 A 112 112 0 0 1 888 262"/>
+      <path d="M 776 82 A 180 180 0 0 1 956 262" stroke-opacity=".6"/>
+    </g>
+  </g>
+</svg>

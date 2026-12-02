@@ -1,0 +1,52 @@
+{
+  "Name": "Xtreme Cast Studio",
+  "Description": "Switch Xtreme Cast Studio scenes (overlays) from your Stream Deck. Keys light up when their scene is on air.",
+  "Author": "Xtreme Cast",
+  "Version": "1.1.0.0",
+  "SDKVersion": 2,
+  "CodePath": "plugin.html",
+  "Icon": "imgs/plugin",
+  "Category": "Xtreme Cast",
+  "CategoryIcon": "imgs/category",
+  "Software": { "MinimumVersion": "5.0" },
+  "OS": [ { "Platform": "windows", "MinimumVersion": "10" }, { "Platform": "mac", "MinimumVersion": "10.14" } ],
+  "Actions": [
+    {
+      "UUID": "com.xtremecast.studio.scene",
+      "Name": "Switch scene",
+      "Tooltip": "Put a scene (overlay) on air. Lights up while it's on air.",
+      "Icon": "imgs/action-scene",
+      "PropertyInspectorPath": "pi.html",
+      "SupportedInMultiActions": true,
+      "DisableAutomaticStates": true,
+      "States": [ { "Image": "imgs/key-scene", "TitleAlignment": "bottom", "FontSize": "12" }, { "Image": "imgs/key-scene-on", "TitleAlignment": "bottom", "FontSize": "12" } ]
+    },
+    {
+      "UUID": "com.xtremecast.studio.next",
+      "Name": "Next scene",
+      "Tooltip": "Go to the next scene.",
+      "Icon": "imgs/action-next",
+      "PropertyInspectorPath": "pi.html",
+      "SupportedInMultiActions": true,
+      "States": [ { "Image": "imgs/key-next" } ]
+    },
+    {
+      "UUID": "com.xtremecast.studio.prev",
+      "Name": "Previous scene",
+      "Tooltip": "Go to the previous scene.",
+      "Icon": "imgs/action-prev",
+      "PropertyInspectorPath": "pi.html",
+      "SupportedInMultiActions": true,
+      "States": [ { "Image": "imgs/key-prev" } ]
+    },
+    {
+      "UUID": "com.xtremecast.studio.transition",
+      "Name": "Transition (Studio Mode)",
+      "Tooltip": "Send Preview to Program in Studio Mode.",
+      "Icon": "imgs/action-transition",
+      "PropertyInspectorPath": "pi.html",
+      "SupportedInMultiActions": true,
+      "States": [ { "Image": "imgs/key-transition" } ]
+    }
+  ]
+}

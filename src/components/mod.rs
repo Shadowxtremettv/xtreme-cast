@@ -1,0 +1,16 @@
+pub mod chrome;
+pub mod dock;
+pub mod icons;
+pub mod inspector;
+pub mod mixer;
+pub mod pages;
+pub mod side;
+pub mod stage;
+pub mod golive;
+pub mod settings;
+pub mod import_prompt;
+pub mod palette;
+pub mod capture;
+pub mod live2d;
+pub mod collections;
+pub mod source_props;

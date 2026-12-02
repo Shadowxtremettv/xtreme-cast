@@ -1,0 +1,242 @@
+{
+    "meta": {
+        "schema_version": "2025-01-25",
+        "service": "IVS",
+        "config_id": "a6ee5eae-bb0a-4f2f-b399-de08c22893b3",
+        "required_encode_resource_estimate_percent": 31
+    },
+    "ingest_endpoints": [
+        {
+            "protocol": "RTMP",
+            "url_template": "rtmp://ingest.global-contribute.live-video.net/app/{stream_key}",
+            "authentication": "v1_0000000000000000000000000000000000000000000000000000000000000000_00000000_7b7d_example-not-a-real-token"
+        },
+        {
+            "protocol": "RTMPS",
+            "url_template": "rtmps://ingest.global-contribute.live-video.net/app/{stream_key}",
+            "authentication": "v1_0000000000000000000000000000000000000000000000000000000000000000_00000000_7b7d_example-not-a-real-token"
+        }
+    ],
+    "encoder_configurations": [
+        {
+            "type": "obs_nvenc_h264_tex",
+            "bitrate_interpolation_points": [
+                0,
+                3960,
+                4800,
+                6000
+            ],
+            "framerate": {
+                "numerator": 60,
+                "denominator": 1
+            },
+            "gpu_scale_type": "OBS_SCALE_BICUBIC",
+            "width": 1920,
+            "height": 1080,
+            "canvas_index": 0,
+            "settings": {
+                "bitrate": 6000,
+                "bf": 3,
+                "keyint_sec": 2,
+                "lookahead": true,
+                "preset": "p6",
+                "profile": "high",
+                "adaptive_quantization": true,
+                "rate_control": "CBR",
+                "tune": "hq",
+                "multipass": "qres",
+                "opts": "lookaheadDepth=4"
+            }
+        },
+        {
+            "type": "obs_nvenc_h264_tex",
+            "bitrate_interpolation_points": [
+                0,
+                2000,
+                2500,
+                2500
+            ],
+            "framerate": {
+                "numerator": 60,
+                "denominator": 1
+            },
+            "gpu_scale_type": "OBS_SCALE_BICUBIC",
+            "width": 1280,
+            "height": 720,
+            "canvas_index": 0,
+            "settings": {
+                "bitrate": 2500,
+                "bf": 3,
+                "keyint_sec": 2,
+                "lookahead": true,
+                "preset": "p6",
+                "profile": "high",
+                "adaptive_quantization": false,
+                "rate_control": "CBR",
+                "tune": "hq",
+                "multipass": "qres",
+                "opts": "lookaheadDepth=4"
+            }
+        },
+        {
+            "type": "obs_nvenc_h264_tex",
+            "bitrate_interpolation_points": [
+                0,
+                1000,
+                1000,
+                1000
+            ],
+            "framerate": {
+                "numerator": 30,
+                "denominator": 1
+            },
+            "gpu_scale_type": "OBS_SCALE_BILINEAR",
+            "width": 852,
+            "height": 480,
+            "canvas_index": 0,
+            "settings": {
+                "bitrate": 1000,
+                "bf": 3,
+                "keyint_sec": 2,
+                "lookahead": false,
+                "preset": "p5",
+                "profile": "high",
+                "adaptive_quantization": false,
+                "rate_control": "CBR",
+                "tune": "hq",
+                "multipass": "qres"
+            }
+        },
+        {
+            "type": "obs_nvenc_h264_tex",
+            "bitrate_interpolation_points": [
+                0,
+                500,
+                500,
+                500
+            ],
+            "framerate": {
+                "numerator": 30,
+                "denominator": 1
+            },
+            "gpu_scale_type": "OBS_SCALE_BICUBIC",
+            "width": 640,
+            "height": 360,
+            "canvas_index": 0,
+            "settings": {
+                "bitrate": 500,
+                "bf": 3,
+                "keyint_sec": 2,
+                "lookahead": false,
+                "preset": "p5",
+                "profile": "main",
+                "adaptive_quantization": false,
+                "rate_control": "CBR",
+                "tune": "hq",
+                "multipass": "qres"
+            }
+        },
+        {
+            "type": "obs_nvenc_h264_tex",
+            "bitrate_interpolation_points": [
+                0,
+                3300,
+                4000,
+                5000
+            ],
+            "framerate": {
+                "numerator": 60,
+                "denominator": 1
+            },
+            "gpu_scale_type": "OBS_SCALE_BICUBIC",
+            "width": 1080,
+            "height": 1920,
+            "canvas_index": 1,
+            "settings": {
+                "bitrate": 5000,
+                "bf": 3,
+                "keyint_sec": 2,
+                "lookahead": true,
+                "preset": "p5",
+                "profile": "high",
+                "adaptive_quantization": false,
+                "rate_control": "CBR",
+                "tune": "hq",
+                "multipass": "qres",
+                "opts": "lookaheadDepth=4"
+            }
+        },
+        {
+            "type": "obs_nvenc_h264_tex",
+            "bitrate_interpolation_points": [
+                0,
+                2400,
+                3000,
+                3000
+            ],
+            "framerate": {
+                "numerator": 60,
+                "denominator": 1
+            },
+            "gpu_scale_type": "OBS_SCALE_BICUBIC",
+            "width": 720,
+            "height": 1280,
+            "canvas_index": 1,
+            "settings": {
+                "bitrate": 3000,
+                "bf": 3,
+                "keyint_sec": 2,
+                "lookahead": true,
+                "preset": "p6",
+                "profile": "high",
+                "adaptive_quantization": false,
+                "rate_control": "CBR",
+                "tune": "hq",
+                "multipass": "qres",
+                "opts": "lookaheadDepth=4"
+            }
+        },
+        {
+            "type": "obs_nvenc_h264_tex",
+            "bitrate_interpolation_points": [
+                0,
+                450,
+                450,
+                450
+            ],
+            "framerate": {
+                "numerator": 30,
+                "denominator": 1
+            },
+            "gpu_scale_type": "OBS_SCALE_BICUBIC",
+            "width": 360,
+            "height": 640,
+            "canvas_index": 1,
+            "settings": {
+                "bitrate": 450,
+                "bf": 3,
+                "keyint_sec": 2,
+                "lookahead": false,
+                "preset": "p5",
+                "profile": "main",
+                "adaptive_quantization": false,
+                "rate_control": "CBR",
+                "tune": "hq",
+                "multipass": "qres"
+            }
+        }
+    ],
+    "audio_configurations": {
+        "live": [
+            {
+                "codec": "aac",
+                "track_id": 0,
+                "channels": 2,
+                "settings": {
+                    "bitrate": 160
+                }
+            }
+        ],
+        "vod": []
+    }
+}

@@ -1,0 +1,48 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Xtreme Cast Studio</title>
+<style>
+  body { margin: 0; padding: 10px 12px; background: #2d2d2d; color: #d8d8d8; font: 12px/1.4 "Segoe UI", -apple-system, sans-serif; }
+  label { display: block; margin: 10px 0 4px; color: #9a9a9a; }
+  select { width: 100%; box-sizing: border-box; height: 28px; padding: 0 8px; border-radius: 6px; border: 1px solid #444; background: #3d3d3d; color: #eee; font: inherit; }
+  .note { margin-top: 8px; color: #9a9a9a; } .ok { color: #6ee7a0; } .bad { color: #ff8a9c; } .wait { color: #f5c76b; }
+  .hide { display: none; }
+</style></head>
+<body>
+  <div id="status" class="note">Checking Xtreme Cast…</div>
+  <div id="sceneBox" class="hide">
+    <label for="scene">Scene</label>
+    <select id="scene"></select>
+    <div class="note">"Automatic" keys show your scenes in order (left to right, top to bottom). The key lights up while its scene is on air.</div>
+  </div>
+<script>
+// Nothing to type: the plugin connects itself (you press Allow once in Xtreme Cast).
+const API = "http://127.0.0.1:47820/api/";
+let ws, ctx, action, settings = {}, token = "";
+const $ = (id) => document.getElementById(id);
+function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
+function status(t, cls) { $("status").textContent = t; $("status").className = "note " + (cls || ""); }
+async function load() {
+  if (!token) { status("Open Xtreme Cast and press Allow when it asks about your Stream Deck.", "wait"); return; }
+  try {
+    const r = await fetch(API + "state?token=" + encodeURIComponent(token), { cache: "no-store" });
+    if (r.status === 401) { status("Open Xtreme Cast and press Allow when it asks about your Stream Deck.", "wait"); return; }
+    const st = await r.json();
+    status("Connected to Xtreme Cast " + st.version + " ✓", "ok");
+    const sel = $("scene"), cur = settings.scene || "";
+    sel.innerHTML = "";
+    const auto = document.createElement("option"); auto.value = ""; auto.textContent = "Automatic (next scene in order)"; sel.appendChild(auto);
+    const names = st.scenes.slice(); if (cur && !names.some((n) => n.toLowerCase() === cur.toLowerCase())) names.push(cur);
+    for (const n of names) { const o = document.createElement("option"); o.value = n; o.textContent = n; if (n === cur) o.selected = true; sel.appendChild(o); }
+  } catch (e) { status("Xtreme Cast isn't open on this computer.", "bad"); }
+}
+function connectElgatoStreamDeckSocket(port, uuid, registerEvent, info, actionInfo) {
+  const a = JSON.parse(actionInfo); ctx = uuid; action = a.action; settings = (a.payload && a.payload.settings) || {};
+  if (action === "com.xtremecast.studio.scene") $("sceneBox").className = "";
+  ws = new WebSocket("ws://127.0.0.1:" + port);
+  ws.onopen = () => { send({ event: registerEvent, uuid }); send({ event: "getGlobalSettings", context: uuid }); };
+  ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.event === "didReceiveGlobalSettings") { token = (d.payload.settings || {}).token || ""; load(); } };
+  setInterval(() => send({ event: "getGlobalSettings", context: uuid }), 3000);
+}
+$("scene").onchange = () => { settings.scene = $("scene").value; send({ event: "setSettings", context: ctx, payload: settings }); };
+</script>
+</body></html>

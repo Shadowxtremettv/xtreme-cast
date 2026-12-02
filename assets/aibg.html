@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Xtreme Cast AI background</title>
+<style>html,body{margin:0;height:100%;background:transparent;overflow:hidden}canvas{display:block;width:100%;height:100%;object-fit:contain}</style></head>
+<body><canvas id="c"></canvas>
+<script>
+// AI background for a camera (only used when you turn it on for that camera): MediaPipe's selfie segmenter
+// cuts you out; with "chroma" it's combined with the green key, so green parts of a model aren't lost.
+// ?cam=<camera name>&mode=Remove|Blur&chroma=1&key=00ff00&sim=40&q=Fast|Balanced|Quality&edge=20
+const q = new URLSearchParams(location.search);
+const camName = q.get("cam") || "", mode = q.get("mode") || "Remove", chroma = q.get("chroma") === "1";
+const key = (q.get("key") || "00ff00").replace("#", ""), sim = +(q.get("sim") || 40), edge = +(q.get("edge") || 20);
+const quality = q.get("q") || "Balanced";
+const W = quality === "Fast" ? 640 : quality === "Quality" ? 1280 : 960, every = quality === "Fast" ? 3 : quality === "Quality" ? 1 : 2;
+(async () => {
+  let video = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
+  const devs = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+  const d = devs.find((x) => x.kind === "videoinput" && x.label === camName);
+  if (d) video.deviceId = { exact: d.deviceId };
+  const stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
+  const v = document.createElement("video"); v.muted = true; v.playsInline = true; v.srcObject = stream; await v.play();
+  const V = "0.10.14", base = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@" + V;
+  const mp = await import(base + "/vision_bundle.mjs");
+  const files = await mp.FilesetResolver.forVisionTasks(base + "/wasm");
+  const opts = (dl) => ({ baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite", delegate: dl }, runningMode: "VIDEO", outputCategoryMask: false, outputConfidenceMasks: true });
+  let seg; try { seg = await mp.ImageSegmenter.createFromOptions(files, opts("GPU")); } catch (e) { seg = await mp.ImageSegmenter.createFromOptions(files, opts("CPU")); }
+  // Green key as an SVG filter (alpha = 1 − k·(key − ½(other two) − t)).
+  const r = parseInt(key.slice(0, 2), 16), g = parseInt(key.slice(2, 4), 16), b = parseInt(key.slice(4, 6), 16);
+  const k = 4, t = 0.62 - Math.max(1, Math.min(100, sim)) * 0.005, c = 1 + k * t;
+  const alpha = b > g ? `${k / 2} ${k / 2} ${-k} 0 ${c}` : `${k / 2} ${-k} ${k / 2} 0 ${c}`;
+  document.body.insertAdjacentHTML("beforeend", `<svg width="0" height="0" style="position:absolute"><filter id="ck" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  ${alpha}"/></filter></svg>`);
+  const cv = document.getElementById("c"), ctx = cv.getContext("2d");
+  const mc = document.createElement("canvas"), mx = mc.getContext("2d");
+  const layer = document.createElement("canvas"), lx = layer.getContext("2d");
+  let n = 0, last = 0, mask = null;
+  const step = () => {
+    requestAnimationFrame(step);
+    const now = performance.now();
+    if (v.readyState < 2 || now - last < 1000 / 30) return;
+    last = now;
+    const w = Math.min(W, v.videoWidth), h = Math.round(w * v.videoHeight / v.videoWidth);
+    if (cv.width !== w) { cv.width = w; cv.height = h; layer.width = w; layer.height = h; }
+    if (n++ % every === 0) {
+      try {
+        const res = seg.segmentForVideo(v, now), m = res.confidenceMasks && res.confidenceMasks[0];
+        if (m) {
+          if (mc.width !== m.width) { mc.width = m.width; mc.height = m.height; mask = mx.createImageData(m.width, m.height); }
+          const f = m.getAsFloat32Array(), dd = mask.data;
+          for (let i = 0, j = 3; i < f.length; i++, j += 4) dd[j] = f[i] * 255;
+          mx.putImageData(mask, 0, 0); res.close && res.close();
+        }
+      } catch (e) {}
+    }
+    ctx.clearRect(0, 0, w, h);
+    if (mode === "Blur") { ctx.filter = `blur(${Math.round(w / 90)}px)`; ctx.drawImage(v, 0, 0, w, h); ctx.filter = "none"; }
+    lx.globalCompositeOperation = "source-over"; lx.clearRect(0, 0, w, h);
+    lx.filter = edge > 0 ? `blur(${(edge / 25).toFixed(1)}px)` : "none";
+    if (mc.width) lx.drawImage(mc, 0, 0, w, h);
+    lx.filter = "none"; lx.globalCompositeOperation = "source-in"; lx.drawImage(v, 0, 0, w, h);
+    ctx.drawImage(layer, 0, 0);
+    if (chroma && mode !== "Blur") { ctx.filter = "url(#ck)"; ctx.drawImage(v, 0, 0, w, h); ctx.filter = "none"; }
+  };
+  requestAnimationFrame(step);
+})();
+</script></body></html>
