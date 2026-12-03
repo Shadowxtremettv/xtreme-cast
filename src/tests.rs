@@ -2447,6 +2447,9 @@ fn a_source_shown_twice_is_read_once() {
     ports.insert(page.key.clone(), 41002u16);
     let (args, _) = compositor_args_out(&std::path::PathBuf::from("ffmpeg"), &l, 960, 540, 5, &ports, false, Some(41003));
     let joined = args.join(" ");
+    // Every decoder and the preview's encoder run on two threads (not one per CPU thread: ~270 MB on a big PC).
+    assert!(args.windows(3).filter(|w| w[2] == "-i").all(|w| w[0] == "-threads" && w[1] == "2"), "{joined}");
+    assert!(joined.contains("-f mjpeg -q:v 7 -threads 2 tcp://127.0.0.1:41003"), "{joined}");
     assert_eq!(joined.matches("tcp://127.0.0.1:41001").count(), 1, "the card is read once: {joined}");
     assert_eq!(joined.matches("tcp://127.0.0.1:41002").count(), 1, "the page is read once: {joined}");
     let graph = args.iter().skip_while(|a| *a != "-filter_complex").nth(1).cloned().unwrap_or_default();
