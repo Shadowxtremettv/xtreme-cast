@@ -1,6 +1,6 @@
 [package]
 name = "xtreme-cast"
-version = "0.2.20"
+version = "0.2.21"
 license = "GPL-3.0-only"
 edition = "2021"
 description = "Xtreme Cast: OBS + Streamlabs-style streaming studio in the Atlas look (prototype)"

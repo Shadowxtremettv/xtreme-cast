@@ -6013,7 +6013,7 @@ dependencies = [
 
 [[package]]
 name = "xtreme-cast"
-version = "0.2.19"
+version = "0.2.21"
 dependencies = [
  "base64 0.22.1",
  "cpal",
