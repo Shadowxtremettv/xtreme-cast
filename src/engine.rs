@@ -566,6 +566,15 @@ pub(crate) fn ready_layout(l: &Layout, ports: &std::collections::HashMap<String,
 
 /// `raw`: raw frames on stdout (for the encoder). `preview`: also a small JPEG stream (8 fps, 960 wide) to
 /// this local port, for the editor's real preview.
+/// FFmpeg gives every decoder and encoder one thread per CPU thread unless told otherwise, each with its own
+/// picture buffers: one small editor preview took ~270 MB on a 40-thread PC (46 MB with two threads), and a
+/// video file's decoder 163 MB (60 MB). So every input gets `n` decoder threads (in front of its -i).
+pub(crate) fn lean_inputs(inputs: Vec<String>, n: u32) -> Vec<String> {
+    let mut out = Vec::with_capacity(inputs.len() + 16);
+    for a in inputs { if a == "-i" { out.push("-threads".into()); out.push(n.to_string()); } out.push(a); }
+    out
+}
+
 pub(crate) fn compositor_args_out(ff: &PathBuf, l: &Layout, w: u32, h: u32, fps: u32, ports: &std::collections::HashMap<String, u16>, raw: bool, preview: Option<u16>) -> (Vec<String>, Vec<PathBuf>) {
     let (ready, _) = ready_layout(l, ports);
     let l = &ready;
@@ -714,8 +723,9 @@ pub(crate) fn compositor_args_out(ff: &PathBuf, l: &Layout, w: u32, h: u32, fps:
         n += 1;
     }
     let level = if std::env::var_os("XTREME_DEBUG").is_some() { "verbose" } else { "error" };
-    let mut args: Vec<String> = ["-hide_banner", "-loglevel", level, "-nostdin", "-filter_complex_threads", "2", "-threads", "2"].iter().map(|s| s.to_string()).collect();
-    args.extend(inputs);
+    let mut args: Vec<String> = ["-hide_banner", "-loglevel", level, "-nostdin", "-filter_complex_threads", "2"].iter().map(|s| s.to_string()).collect();
+    // The stream's picture can have 4K video files to decode in real time; previews are small.
+    args.extend(lean_inputs(inputs, if raw { 4 } else { 2 }));
     let pw = if w >= h { 960 } else { 540 };
     let tail = match (raw, preview) {
         (true, Some(_)) => format!("[{last}]split=2[out][pv0];[pv0]fps=15,scale={pw}:-2:flags=fast_bilinear[pv]"),
@@ -725,7 +735,7 @@ pub(crate) fn compositor_args_out(ff: &PathBuf, l: &Layout, w: u32, h: u32, fps:
     let graph = if chains.is_empty() { tail } else { format!("{};{tail}", chains.join(";")) };
     args.extend(["-filter_complex".into(), graph]);
     if raw { args.extend(["-map".into(), "[out]".into(), "-r".into(), fps.to_string(), "-f".into(), "rawvideo".into(), "-pix_fmt".into(), "yuv420p".into(), "pipe:1".into()]); }
-    if let Some(port) = preview { args.extend(["-map".into(), "[pv]".into(), "-f".into(), "mjpeg".into(), "-q:v".into(), "7".into(), format!("tcp://127.0.0.1:{port}")]); }
+    if let Some(port) = preview { args.extend(["-map".into(), "[pv]".into(), "-f".into(), "mjpeg".into(), "-q:v".into(), "7".into(), "-threads".into(), "2".into(), format!("tcp://127.0.0.1:{port}")]); }
     (args, temp)
 }
 
