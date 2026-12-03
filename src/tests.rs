@@ -1224,6 +1224,22 @@ fn new_browser_source_is_blank_and_fine() {
     let b = s.edit_scene().layers.iter().find(|l| l.kind == Kind::Browser).unwrap().clone();
     assert!(b.url.is_empty() && b.radius == 0.0);
     assert!(!crate::state::browser_url_ok(&b.url) && !crate::state::browser_url_ok("https://") && crate::state::browser_url_ok("https://example.com/overlay"));
+    // Any address works, like a browser's address bar.
+    use crate::state::{browser_url as bu, browser_url_ok as ok};
+    assert_eq!(bu("twitch.tv/popout/x/chat"), "https://twitch.tv/popout/x/chat");
+    assert_eq!(bu("  www.example.com "), "https://www.example.com");
+    assert_eq!(bu("//cdn.example.com/a"), "https://cdn.example.com/a");
+    assert_eq!(bu("localhost:3000/overlay"), "http://localhost:3000/overlay");
+    assert_eq!(bu("192.168.1.20:8080"), "http://192.168.1.20:8080");
+    assert_eq!(bu("example.com:8443/x"), "https://example.com:8443/x");
+    assert_eq!(bu(r"C:\Overlays\chat.html"), "file:///C:/Overlays/chat.html");
+    assert_eq!(bu(r"\\nas\share\a.html"), "file://nas/share/a.html");
+    for kept in ["http://x.com", "https://x.com/a?b=1", "file:///C:/a.html", "data:text/html,<b>hi</b>", "about:blank"] { assert_eq!(bu(kept), kept); assert!(ok(kept), "{kept}"); }
+    assert!(ok("twitch.tv") && ok(r"C:\a.html") && ok("localhost:3000"));
+    assert!(!ok("") && !ok("   ") && !ok("http://") && !ok("file:///"));
+    assert!(!ok("javascript:alert(1)") && !ok("JavaScript:alert(1)"), "never javascript: links");
+    let mut web = b.clone(); web.url = "twitch.tv/x".into();
+    assert_eq!(crate::golive_engine::browser_spec(&web).map(|p| p.url).as_deref(), Some("https://twitch.tv/x"), "the stream loads the full address");
     // Blank: left out quietly (no "left out of the stream" warning).
     let l = crate::golive_engine::layout(&s);
     assert!(!l.skipped.iter().any(|x| x.contains(&b.name)), "{:?}", l.skipped);

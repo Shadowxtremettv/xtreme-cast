@@ -228,8 +228,9 @@ fn BrowserProps(id: u32) -> Element {
                 }
             } else {
                 div { class: "field wide", label { r#for: "iBurl", "URL" }
-                    input { id: "iBurl", class: "txt mono", value: "{src.url}", placeholder: "https://…",
-                        onkeydown: move |e: KeyboardEvent| e.stop_propagation(), onchange: move |e| { let v = e.value(); edit(st, id, move |s| s.url = v.trim().to_string()) } }
+                    // Any address, like a browser's address bar (state::browser_url): shown as it will be loaded.
+                    input { id: "iBurl", class: "txt mono", value: "{src.url}", placeholder: "Any address: twitch.tv/…, https://…, C:\\…\\page.html",
+                        onkeydown: move |e: KeyboardEvent| e.stop_propagation(), onchange: move |e| { let v = crate::state::browser_url(&e.value()); edit(st, id, move |s| s.url = v) } }
                 }
             }
             div { class: "pair",

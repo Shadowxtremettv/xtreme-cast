@@ -807,10 +807,33 @@ pub const OBS_BROWSER_CSS: &str = "body { background-color: rgba(0, 0, 0, 0); ma
 /// Mixer channel marker (Channel::of_source) for the sound of browser sources with "Control audio via OBS".
 pub const BROWSER_AUDIO: u32 = u32::MAX;
 
-/// A browser source's address is a real page (http, https or a local file).
-pub fn browser_url_ok(u: &str) -> bool {
+/// What a browser source's address box means: any address works, like a browser's address bar.
+/// - "twitch.tv/…", "www.x.com/…", "//x.com/…" → https://…; "localhost:3000/…" and plain IPs → http://…
+/// - "C:\Overlays\chat.html" or "\\server\share\x.html" → file:///…
+/// - anything with its own scheme (https:, http:, file:, data:, about:…) stays as it is.
+pub fn browser_url(u: &str) -> String {
     let u = u.trim();
-    (u.starts_with("https://") && u.len() > 8) || (u.starts_with("http://") && u.len() > 7) || (u.starts_with("file:///") && u.len() > 8)
+    if u.is_empty() { return String::new(); }
+    let b = u.as_bytes();
+    if b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/') { return format!("file:///{}", u.replace('\\', "/")); }
+    if let Some(rest) = u.strip_prefix("\\\\") { return format!("file://{}", rest.replace('\\', "/")); }
+    if let Some(rest) = u.strip_prefix("//") { return format!("https://{rest}"); }
+    // Its own scheme: letters, digits, + - . before a ':' that isn't a port ("localhost:3000").
+    if let Some((scheme, rest)) = u.split_once(':') {
+        let is_scheme = scheme.as_bytes().first().is_some_and(|c| c.is_ascii_alphabetic()) && scheme.bytes().all(|c| c.is_ascii_alphanumeric() || b"+-.".contains(&c));
+        if is_scheme && !rest.bytes().next().is_some_and(|c| c.is_ascii_digit()) { return u.to_string(); }
+    }
+    let host = u.split(['/', ':', '?', '#']).next().unwrap_or("").to_ascii_lowercase();
+    let ip = host.split('.').count() == 4 && host.split('.').all(|p| p.parse::<u8>().is_ok());
+    format!("{}://{u}", if host == "localhost" || host.ends_with(".localhost") || ip { "http" } else { "https" })
+}
+
+/// A browser source has a page to show: any address (see browser_url) with something after its scheme. Never
+/// javascript: links (the editor shows pages inside the app's own window).
+pub fn browser_url_ok(u: &str) -> bool {
+    let u = browser_url(u);
+    let Some((scheme, rest)) = u.split_once(':') else { return false };
+    !scheme.eq_ignore_ascii_case("javascript") && !rest.trim_start_matches('/').is_empty()
 }
 
 fn contains(v: &[Source], id: u32) -> bool { v.iter().any(|s| s.id == id || contains(&s.children, id)) }

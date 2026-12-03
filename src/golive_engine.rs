@@ -130,9 +130,10 @@ pub fn page_key(url: &str, css: &str, w: u32, h: u32, extra: &str) -> String {
 /// switching scenes never reloads a page that stays alive).
 pub fn browser_spec(src: &crate::state::Source) -> Option<crate::overlay::PageSpec> {
     if !crate::state::browser_url_ok(&src.url) { return None; }
+    let url = crate::state::browser_url(&src.url);
     let (w, h) = (src.page_w.round().max(16.0) as u32, src.page_h.round().max(16.0) as u32);
     Some(crate::overlay::PageSpec {
-        key: page_key(src.url.trim(), &src.css, w, h, &format!("{}:{}:{}:{}", src.page_fps, src.reload_gen, src.refresh_active, src.reload_gen > 0)), url: src.url.trim().to_string(), css: src.css.clone(),
+        key: page_key(&url, &src.css, w, h, &format!("{}:{}:{}:{}", src.page_fps, src.reload_gen, src.refresh_active, src.reload_gen > 0)), url, css: src.css.clone(),
         width: src.page_w.round().max(16.0) as u32, height: src.page_h.round().max(16.0) as u32,
         fps: src.page_fps, refresh_on_show: src.refresh_active, no_cache: src.reload_gen > 0,
     })

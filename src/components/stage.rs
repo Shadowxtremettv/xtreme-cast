@@ -248,6 +248,13 @@ pub fn Canvas(scene: u32, editable: bool, role: &'static str, other: bool) -> El
                 if let Some((src, locked)) = sel_src.clone() {
                     div { class: if locked { "selbox locked" } else { "selbox" },
                         style: "left:{src.x}px; top:{src.y}px; width:{src.w}px; height:{src.h}px; transform:rotate({src.rot}deg); --inv:{1.0 / scale}",
+                        // A press anywhere inside the selected source keeps it selected and moves it, even where
+                        // another source lies on top of it (like OBS). To pick the one on top: the Sources list, or
+                        // Esc / a click off the source first.
+                        span { class: "grab",
+                            onmousedown: { let src = src.clone(); move |e: MouseEvent| { picked.set(true); if !locked { begin(Pt::mouse(&e), &src, Mode::Move); } } },
+                            ontouchstart: { let src = src.clone(); move |e: TouchEvent| { if let Some(p) = Pt::touch(&e) { picked.set(true); if !locked { begin(p, &src, Mode::Move); } } } },
+                        }
                         for (cls, ex, ey) in [("nw", -1i8, -1i8), ("n", 0, -1), ("ne", 1, -1), ("e", 1, 0), ("se", 1, 1), ("s", 0, 1), ("sw", -1, 1), ("w", -1, 0)] {
                             span { class: "h {cls}",
                                 onmousedown: { let src = src.clone(); move |e: MouseEvent| { picked.set(true); begin(Pt::mouse(&e), &src, Mode::Resize(ex, ey)); } },
@@ -525,6 +532,7 @@ fn BrowserView(src: Source, gpu: bool) -> Element {
     // blank, which is how you know it's working; while live, the stream's picture shows the page.
     let preview = st.read().live_previews && !gpu;
     let ok = crate::state::browser_url_ok(&src.url);
+    let src = { let mut s = src; s.url = crate::state::browser_url(&s.url); s };   // any address (twitch.tv/…, C:\…)
     #[cfg(not(target_os = "android"))]
     let src = { let mut s = src; if s.url.trim().starts_with("file:///") { if let Some(u) = crate::localserve::file_url(&s.url) { s.url = u; } } s };
     if ok && !preview {

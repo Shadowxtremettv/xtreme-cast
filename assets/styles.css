@@ -218,6 +218,8 @@ body::before { content: ""; position: fixed; inset: 0; z-index: 0; pointer-event
 
 /* Selection, guides, safe zones, tally */
 .selbox { position: absolute; pointer-events: none; outline: calc(2px * var(--inv, 1)) solid var(--violet); transform-origin: 50% 50%; }
+.selbox .grab { position: absolute; inset: 0; pointer-events: auto; cursor: move; }
+.selbox.locked .grab { cursor: default; }
 .selbox .h { position: absolute; width: calc(14px * var(--inv, 1)); height: calc(14px * var(--inv, 1)); margin: calc(-7px * var(--inv, 1)) 0 0 calc(-7px * var(--inv, 1)); background: #fff; border: calc(2.5px * var(--inv, 1)) solid var(--violet2); border-radius: 50%; pointer-events: auto; }
 .selbox .nw { left: 0; top: 0; cursor: nwse-resize; } .selbox .n { left: 50%; top: 0; cursor: ns-resize; } .selbox .ne { left: 100%; top: 0; cursor: nesw-resize; }
 .selbox .e { left: 100%; top: 50%; cursor: ew-resize; } .selbox .se { left: 100%; top: 100%; cursor: nwse-resize; } .selbox .s { left: 50%; top: 100%; cursor: ns-resize; }

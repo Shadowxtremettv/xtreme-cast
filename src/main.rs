@@ -233,7 +233,15 @@ fn App() -> Element {
         style { {CSS} }
         div { class: "{class}", tabindex: "-1", "data-mtab": "{mtab}",
             onkeydown: move |e: KeyboardEvent| {
-                if e.data().code() == Code::Escape { let mut s = st.write(); s.fx_open = None; s.add_menu = false; s.renaming = None; s.golive_open = false; s.palette = false; return; }
+                if e.data().code() == Code::Escape {
+                    let mut s = st.write();
+                    // Esc closes what's open; with nothing open it lets go of the selected source (so a click can pick
+                    // one lying on top of it: a press inside the selected source keeps moving it).
+                    let open = s.fx_open.is_some() || s.add_menu || s.renaming.is_some() || s.golive_open || s.palette;
+                    s.fx_open = None; s.add_menu = false; s.renaming = None; s.golive_open = false; s.palette = false;
+                    if !open && matches!(s.sel, Sel::Source(_)) { s.sel = Sel::None; }
+                    return;
+                }
                 let k = e.key();
                 let mut s = st.write();
                 if s.renaming.is_some() { return; }
