@@ -2590,3 +2590,163 @@ fn refresh_browser_sources() {
     assert_eq!(s.refresh_pages(Some(90_005)), 0, "a folder isn't a page");
     assert!(Kind::Browser.is_page() && Kind::Alert.is_page() && !Kind::Image.is_page() && !Kind::Folder.is_page());
 }
+
+/// Clicks and gaps in a 440 Hz tone (left channel, 48 kHz), skipping the first 3 s and the last 1 s:
+/// (clicks: jumps off the sine wave, gaps: 1 ms or more of silence, worst jump).
+fn tone_faults(x: &[f32]) -> (usize, usize, f32) {
+    let c = 2.0 * (2.0 * std::f64::consts::PI * 440.0 / 48000.0).cos() as f32;
+    let (a, b) = ((48_000 * 3).max(2), x.len().saturating_sub(48_000));
+    let (mut clicks, mut gaps, mut worst, mut last, mut quiet) = (0, 0, 0f32, 0usize, 0usize);
+    for n in a..b.max(a) {
+        // A sine wave obeys x[n] = c·x[n-1] − x[n-2]; anything else is a break in it.
+        let r = (x[n] - c * x[n - 1] + x[n - 2]).abs();
+        worst = worst.max(r);
+        if r > 0.01 { if n > last + 480 { clicks += 1; } last = n; }
+        if x[n].abs() < 0.003 { quiet += 1; if quiet == 48 { gaps += 1; } } else { quiet = 0; }
+    }
+    (clicks, gaps, worst)
+}
+
+/// Clean sound on the stream (cargo test stream_sound -- --ignored --nocapture --test-threads=1): a 440 Hz tone
+/// goes out through the real engine to a local RTMP server, once from a Media file and once from a "microphone"
+/// that hands over its sound the way Windows does (10 ms packets, up to 4 ms late at random, its clock 0.02 %
+/// fast). What arrives must have no clicks or gaps, and the bitrate shown must be what's really sent.
+#[test]
+#[ignore]
+fn stream_sound_is_clean() {
+    use crate::engine::{self, Layer, LayerKind, Layout, Output, Plan};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+    let ff = engine::ffmpeg().expect("ffmpeg");
+    let dir = std::env::var_os("XC_KEEP").map(std::path::PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join(format!("xc-sound-{}", std::process::id())));
+    std::fs::create_dir_all(&dir).unwrap();
+    let tone = dir.join("tone.wav");
+    assert!(std::process::Command::new(&ff).args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=120", "-ac", "2"]).arg(&tone).status().unwrap().success());
+    let secs: u64 = std::env::var("XC_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(20);
+    let eng = crate::audio::engine();
+    let id = 990_020;
+    let mut bad = vec![];
+    for (name, port, mic) in [("media", 19361u16, false), ("mic", 19362, true)] {
+        let got = dir.join(format!("{name}.flv"));
+        let url = format!("rtmp://127.0.0.1:{port}/app/k");
+        let mut server = std::process::Command::new(&ff).args(["-hide_banner", "-loglevel", "error", "-listen", "1", "-i", &url, "-c", "copy", "-y"]).arg(&got)
+            .stdin(std::process::Stdio::null()).spawn().unwrap();
+        std::thread::sleep(Duration::from_millis(1500));
+        eng.set_mix(std::collections::HashMap::from([(id, crate::audio::MixParams::default())]));
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let feeder = if mic {
+            let (stop, taps, tapping) = (stop.clone(), eng.taps.clone(), eng.tapping.clone());
+            Some(std::thread::spawn(move || {
+                let w = 2.0 * std::f64::consts::PI * 440.0 / 48000.0;
+                let (start, mut k, mut n) = (Instant::now(), 0u64, 0u64);
+                while !stop.load(Ordering::Relaxed) {
+                    let due = start + Duration::from_secs_f64(k as f64 * 0.010 / 1.0002) + Duration::from_micros(fastrand::u64(0..4000));
+                    let now = Instant::now();
+                    if due > now { std::thread::sleep(due - now); }
+                    k += 1;
+                    let mut pkt = Vec::with_capacity(960);
+                    for _ in 0..480 { let v = (0.125 * (n as f64 * w).sin()) as f32; pkt.push(v); pkt.push(v); n += 1; }
+                    if tapping.load(Ordering::Relaxed) { taps.lock().unwrap().entry(id).or_default().extend(pkt); }
+                }
+            }))
+        } else { eng.set(id, crate::audio::AudioSrc::Media(tone.to_string_lossy().to_string(), true)); None };
+        let layout = Layout { canvas: (1920.0, 1080.0), background: "#101030".into(), skipped: vec![], keep: vec![], layers: vec![
+            Layer { kind: LayerKind::Color("#a78bfa".into()), x: 100.0, y: 100.0, w: 400.0, h: 200.0, rot: 10.0, opacity: 80.0, chroma: None, crop: [0.0; 4], flip: [false; 2] },
+        ]};
+        let plan = Plan { width: 1280, height: 720, fps: 30, encoder: "nvenc_h264".into(), bitrate: 3000, audio_bitrate: 160, keyint_secs: 2, opts: Default::default(), relay_only: false,
+            outputs: vec![Output { platform: Some(crate::state::Platform::Twitch), url: url.clone() }], record: None };
+        engine::start(plan, layout).expect("start");
+        let mut shown = vec![];
+        for _ in 0..secs { std::thread::sleep(Duration::from_secs(1)); shown.push(engine::status().kbps); }
+        let s = engine::status();
+        engine::stop();
+        stop.store(true, Ordering::Relaxed);
+        if let Some(f) = feeder { let _ = f.join(); } else { eng.remove(id); }
+        let _ = server.wait_timeout_or_kill();
+        let out = std::process::Command::new(&ff).args(["-hide_banner", "-loglevel", "error", "-i"]).arg(&got)
+            .args(["-map", "0:a", "-af", "pan=mono|c0=c0", "-ar", "48000", "-f", "f32le", "pipe:1"]).output().unwrap();
+        let pcm: Vec<f32> = out.stdout.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+        let (clicks, gaps, worst) = tone_faults(&pcm);
+        println!("{name}: {:.1} s of sound, {clicks} clicks, {gaps} gaps, worst jump {worst:.3}; encoder {} at {} fps, bitrate shown {:?}", pcm.len() as f64 / 48000.0, s.encoder, s.fps, shown);
+        println!("  log: {:?}", engine::log_tail(8));
+        if clicks > 0 || gaps > 0 || pcm.len() < 48_000 * (secs as usize - 4) { bad.push(name); }
+    }
+    if std::env::var_os("XC_KEEP").is_none() { let _ = std::fs::remove_dir_all(&dir); }
+    assert!(bad.is_empty(), "the sound broke up: {bad:?}");
+}
+
+/// The mixer's reader (audio::TapRead) turns sound that arrives unevenly into clean 10 ms blocks: packets up to
+/// 8 ms late at random, device clocks 0.05 % fast or slow, media in 24 ms lumps, a Bluetooth-style device that
+/// sometimes holds a packet back 20 ms. A minute of a 440 Hz tone must come out with no clicks or gaps, and
+/// without the delay growing.
+#[test]
+fn mixer_rides_out_late_and_drifting_sound() {
+    let cases: [(&str, f64, u64, usize, f64); 5] = [
+        ("clock 0.05 % fast, up to 4 ms late", 0.0005, 4000, 480, 0.0),
+        ("clock 0.05 % slow, up to 4 ms late", -0.0005, 4000, 480, 0.0),
+        ("up to 8 ms late", 0.0, 8000, 480, 0.0),
+        ("media in 24 ms lumps", 0.0002, 2000, 1152, 0.0),
+        ("held back 20 ms now and then", 0.0001, 1000, 480, 0.1),
+    ];
+    // Feeds a minute of tone, handed over as the case says, through `take`: (left channel out, most queued, left at the end).
+    let run = |drift: f64, jitter_us: u64, pkt: usize, hold: f64, take: &mut dyn FnMut(&mut std::collections::VecDeque<f32>, u64) -> Vec<f32>| {
+        let mut rng = fastrand::Rng::with_seed(7);
+        let w = 2.0 * std::f64::consts::PI * 440.0 / 48000.0;
+        let mut q = std::collections::VecDeque::<f32>::new();
+        let (mut n, mut k, mut tick) = (0u64, 0u64, 0u64);
+        let (mut out, mut most) = (Vec::<f32>::new(), 0usize);
+        let period = pkt as f64 / 48.0 * 1000.0 / (1.0 + drift);   // µs between packets on the device's clock
+        // When the next packet is handed over (in order, so never before the one before), and the next mixer block.
+        let next_at = |k: u64, last: u64, rng: &mut fastrand::Rng| {
+            let mut at = (k as f64 * period) as u64 + rng.u64(0..jitter_us.max(1));
+            if hold > 0.0 && rng.f64() < hold { at += 20_000; }
+            at.max(last)
+        };
+        let mut at = next_at(0, 0, &mut rng);
+        let mut tick_at = rng.u64(0..1000);
+        while tick < 6000 {
+            if at <= tick_at {
+                for _ in 0..pkt { let v = (0.125 * (n as f64 * w).sin()) as f32; q.push_back(v); q.push_back(v); n += 1; }
+                k += 1;
+                at = next_at(k, at, &mut rng);
+            } else {
+                tick_at = (tick + 1) * 10_000 + rng.u64(0..1000);
+                out.extend(take(&mut q, tick).chunks_exact(2).map(|c| c[0]));
+                most = most.max(q.len() / 2);
+                tick += 1;
+            }
+        }
+        (out, most, q.len() / 2)
+    };
+    for (name, drift, jitter_us, pkt, hold) in cases {
+        // How the mixer used to read: what had arrived, silence for the rest, 10 ms dropped past 120 ms.
+        let (old, _, _) = run(drift, jitter_us, pkt, hold, &mut |q, _| {
+            while q.len() > 960 * 12 { q.drain(..960); }
+            let mut v: Vec<f32> = q.drain(..960.min(q.len())).collect();
+            v.resize(960, 0.0);
+            v
+        });
+        let mut r = crate::audio::TapRead::new();
+        let (out, most, left) = run(drift, jitter_us, pkt, hold, &mut |q, t| r.take(q, t));
+        let (o_clicks, o_gaps, _) = tone_faults(&old);
+        let (clicks, gaps, worst) = tone_faults(&out);
+        println!("{name}: {clicks} clicks, {gaps} gaps (the old way: {o_clicks} clicks, {o_gaps} gaps), worst {worst:.4}, most queued {:.0} ms, at the end {:.0} ms", most as f64 / 48.0, left as f64 / 48.0);
+        assert!(clicks == 0 && gaps == 0, "{name}: {clicks} clicks, {gaps} gaps (worst jump {worst})");
+        assert!(left < 48 * 150, "{name}: the delay grew to {} ms", left / 48);
+    }
+}
+
+/// CBR streams hold their bitrate like OBS: a one-second buffer and the encoder's filler (cbr_fill); recordings
+/// at their own quality get neither.
+#[test]
+fn cbr_stream_args_hold_the_bitrate() {
+    use crate::engine::{encoder_args_at, Plan};
+    let plan = Plan { width: 1920, height: 1080, fps: 60, encoder: "nvenc_h264".into(), bitrate: 6000, audio_bitrate: 160, keyint_secs: 2, opts: Default::default(), relay_only: false, outputs: vec![], record: None };
+    let has = |a: &[String], k: &str, v: &str| a.windows(2).any(|w| w[0] == k && w[1] == v);
+    let a = encoder_args_at("h264_nvenc", &plan, 6000, false, &[("cbr_padding", "1")]);
+    assert!(has(&a, "-rc", "cbr") && has(&a, "-b:v", "6000k") && has(&a, "-maxrate", "6000k") && has(&a, "-bufsize", "6000k") && has(&a, "-cbr_padding", "1"), "{a:?}");
+    let x = encoder_args_at("libx264", &plan, 6000, false, &[("x264-params", "nal-hrd=cbr:force-cfr=1")]);
+    assert!(has(&x, "-x264-params", "nal-hrd=cbr:force-cfr=1") && has(&x, "-bufsize", "6000k"), "{x:?}");
+    let rec = encoder_args_at("h264_nvenc", &plan, 30000, true, &[]);
+    assert!(has(&rec, "-rc", "vbr") && !rec.iter().any(|s| s == "-cbr_padding" || s == "-bufsize"), "{rec:?}");
+}

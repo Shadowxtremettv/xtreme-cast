@@ -156,8 +156,9 @@ pub fn codec_for(kind: &str) -> &'static str {
     else { "libx264" }
 }
 
-/// Encoder arguments for output video stream `j` from Twitch's settings for it.
-fn rendition_args(j: usize, codec: &str, r: &Rendition) -> Vec<String> {
+/// Encoder arguments for output video stream `j` from Twitch's settings for it (CBR, as Twitch asks), with
+/// `fill` (engine::cbr_fill) so a still picture doesn't drop the bitrate out.
+fn rendition_args(j: usize, codec: &str, r: &Rendition, fill: &[(&str, &str)]) -> Vec<String> {
     let s = &r.settings;
     let num = |k: &str| s[k].as_u64();
     let txt = |k: &str| s[k].as_str().unwrap_or("").to_string();
@@ -168,7 +169,7 @@ fn rendition_args(j: usize, codec: &str, r: &Rendition) -> Vec<String> {
     let profile = match txt("profile").as_str() { "baseline" => "baseline", "main" => "main", _ => "high" };
     let bf = num("bf").unwrap_or(2).min(4);
     let v = |o: &str| format!("-{o}:v:{j}");
-    let mut a: Vec<String> = vec![v("c"), codec.into(), v("b"), format!("{kb}k"), v("maxrate"), format!("{kb}k"), v("bufsize"), format!("{}k", kb * 2),
+    let mut a: Vec<String> = vec![v("c"), codec.into(), v("b"), format!("{kb}k"), v("maxrate"), format!("{kb}k"), v("bufsize"), format!("{kb}k"),
         v("g"), g.to_string(), v("profile"), profile.into(),
         // Key frames at exactly the same moments on every track (Twitch checks this).
         v("force_key_frames"), format!("expr:gte(t,n_forced*{keyint})")];
@@ -204,11 +205,12 @@ fn rendition_args(j: usize, codec: &str, r: &Rendition) -> Vec<String> {
             push("sc_threshold", "0".into());
         }
     }
+    for (k, val) in fill { a.push(v(k)); a.push(val.to_string()); }
     a
 }
 
 /// The whole encoder command: inputs (main raw, vertical raw, audio), every rendition, FLV out.
-pub fn encoder_args(cfg: &Config, canvases: &[(u32, u32, u32); 2], ports: (u16, u16, u16, u16), cuda: bool, codecs: &[&'static str]) -> Vec<String> {
+pub fn encoder_args(cfg: &Config, canvases: &[(u32, u32, u32); 2], ports: (u16, u16, u16, u16), cuda: bool, codecs: &[&'static str], fills: &[Vec<(&'static str, &'static str)>]) -> Vec<String> {
     let (p0, p1, pa, pout) = ports;
     let mut a: Vec<String> = ["-hide_banner", "-loglevel", "warning", "-stats_period", "1", "-progress", "pipe:1"].iter().map(|s| s.to_string()).collect();
     if cuda { a.extend(["-init_hw_device", "cuda=cu", "-filter_hw_device", "cu"].iter().map(|s| s.to_string())); }
@@ -236,7 +238,7 @@ pub fn encoder_args(cfg: &Config, canvases: &[(u32, u32, u32); 2], ports: (u16, 
     a.push("-filter_complex".into()); a.push(graph.join(";"));
     for (j, r) in cfg.renditions.iter().enumerate() {
         a.push("-map".into()); a.push(label[j].clone());
-        a.extend(rendition_args(j, codecs[j], r));
+        a.extend(rendition_args(j, codecs[j], r, fills.get(j).map(Vec::as_slice).unwrap_or(&[])));
     }
     a.extend(["-map", "2:a"].iter().map(|s| s.to_string()));
     a.extend(["-c:a", "aac", "-b:a", &format!("{}k", cfg.audio_kbps), "-ar", "48000", "-ac", "2"].iter().map(|s| s.to_string()));
@@ -446,7 +448,8 @@ pub fn start(cfg: Config, canvases: [(u32, u32, u32); 2]) -> Result<(), String> 
     let bind = || std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| format!("Couldn't start: {e}"));
     let (l0, l1, la, lo) = (bind()?, bind()?, bind()?, bind()?);
     let port = |l: &std::net::TcpListener| l.local_addr().map(|a| a.port()).unwrap_or(0);
-    let args = encoder_args(&cfg, &canvases, (port(&l0), port(&l1), port(&la), port(&lo)), cuda, &codecs);
+    let fills: Vec<_> = codecs.iter().map(|c| crate::engine::cbr_fill(&ff, c)).collect();
+    let args = encoder_args(&cfg, &canvases, (port(&l0), port(&l1), port(&la), port(&lo)), cuda, &codecs, &fills);
     crate::engine::log(&format!("enhanced broadcasting: {} tracks, {}", cfg.renditions.len(), if cuda { "GPU scaling" } else { "CPU scaling" }));
     set_status(|s| *s = Status { state: crate::engine::State::Starting, tracks: cfg.renditions.len(), ..Default::default() });
     let stop = Arc::new(AtomicBool::new(false));

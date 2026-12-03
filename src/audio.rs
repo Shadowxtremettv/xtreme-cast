@@ -121,6 +121,7 @@ impl Audio {
         let mut later_rest: std::collections::VecDeque<Vec<f32>> = (0..delay).map(|_| vec![0f32; BLOCK * 2]).collect();
         let mut later_mic: std::collections::VecDeque<Vec<f32>> = (0..delay).map(|_| vec![0f32; BLOCK * 2]).collect();
         let mut bleeper = if delay > 0 { Some(crate::censor::Bleeper::new()) } else { None };
+        let mut reads: HashMap<u32, TapRead> = HashMap::new();
         while !stop.load(Ordering::Relaxed) {
             // Real-time pacing: block n is due at n × 10 ms.
             let due = start + std::time::Duration::from_millis(blocks * 10);
@@ -131,14 +132,8 @@ impl Audio {
             let mut chunks: HashMap<u32, Vec<f32>> = HashMap::new();
             {
                 let mut taps = self.taps.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                for (id, q) in taps.iter_mut() {
-                    // Keep latency low: if a device ran ahead (clock drift), drop the oldest sound.
-                    while q.len() > BLOCK * 2 * 12 { for _ in 0..BLOCK * 2 { q.pop_front(); } }
-                    let n = (BLOCK * 2).min(q.len());
-                    let mut v: Vec<f32> = q.drain(..n).collect();
-                    v.resize(BLOCK * 2, 0.0);
-                    chunks.insert(*id, v);
-                }
+                reads.retain(|id, _| taps.contains_key(id));
+                for (id, q) in taps.iter_mut() { chunks.insert(*id, reads.entry(*id).or_insert_with(TapRead::new).take(q, blocks)); }
             }
             // Who has sound (before filters), for ducking.
             let loud: std::collections::HashSet<u32> = chunks.iter().filter(|(_, v)| v.iter().fold(0f32, |m, x| m.max(x.abs())) > 0.0056).map(|(id, _)| *id).collect();
@@ -190,6 +185,63 @@ impl Audio {
         self.tapping.store(false, Ordering::Relaxed);
         self.taps.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
         crate::censor::end_session(session);
+    }
+}
+
+/// Reads one channel's captured sound for the mixer, 10 ms at a time. Windows hands sound over in packets a few
+/// ms early or late (apps and media files in bigger lumps), and every device's clock runs a little fast or slow.
+/// Taking just what had arrived by each 10 ms (silence for the rest) made clicks and gaps on stream, so:
+/// a cushion is kept (30 ms, more if the sound keeps arriving late), a fast or slow clock is evened out one sample
+/// at a time, and silence goes in only when the sound has really stopped.
+pub(crate) struct TapRead { primed: bool, target: usize, avg: f64, starved: Option<u64> }
+
+impl TapRead {
+    const BLOCK: usize = (MIX_RATE / 100) as usize;
+    /// The cushion to start with, the most it grows to, and how far past it the sound can get (after a hold-up)
+    /// before the oldest is skipped, all in frames.
+    const START: usize = Self::BLOCK * 3;
+    const MOST: usize = Self::BLOCK * 25;
+    const SLACK: usize = Self::BLOCK * 20;
+
+    pub(crate) fn new() -> Self { TapRead { primed: false, target: Self::START, avg: 0.0, starved: None } }
+
+    /// The next 10 ms (48 kHz stereo, interleaved) from `q`, at mixer block number `tick`.
+    pub(crate) fn take(&mut self, q: &mut std::collections::VecDeque<f32>, tick: u64) -> Vec<f32> {
+        let b = Self::BLOCK;
+        let mut out = vec![0f32; b * 2];
+        let have = q.len() / 2;
+        if !self.primed {
+            // The sound came back within 100 ms of running out: it was late, not finished, so keep a bigger cushion.
+            if have > 0 { if let Some(t) = self.starved.take() { if tick.saturating_sub(t) <= 10 { self.target = (self.target + b * 2).min(Self::MOST); } } }
+            if have < self.target { return out; }
+            self.primed = true;
+            self.avg = have as f64;
+        }
+        if have > self.target + Self::SLACK { q.drain(..(have - self.target) * 2); self.avg = self.target as f64; }
+        let have = q.len() / 2;
+        self.avg += (have as f64 - self.avg) * 0.01;
+        // A clock running fast or slow moves the cushion: past 5 ms off, one sample more or fewer per 10 ms (0.2 %).
+        let want = if self.avg > (self.target + b / 2) as f64 { b + 1 } else if self.avg < self.target.saturating_sub(b / 2) as f64 { b - 1 } else { b };
+        // Just short of a whole block: repeat a sample rather than run out.
+        let want = want.min(have.max(b - 1));
+        if have < want {
+            // Ran out: what there is, then silence until the cushion has filled again.
+            for (o, x) in out.iter_mut().zip(q.drain(..)) { *o = x; }
+            self.primed = false;
+            self.starved = Some(tick);
+            return out;
+        }
+        let f: Vec<f32> = q.drain(..want * 2).collect();
+        if want == b { out.copy_from_slice(&f); return out; }
+        // The sample to skip or repeat: where the sound changes least, so the seam can't be heard.
+        let d = |n: usize| (f[n * 2 + 2] - f[n * 2]).abs() + (f[n * 2 + 3] - f[n * 2 + 1]).abs();
+        let k = (1..want - 1).min_by(|&i, &j| d(i).total_cmp(&d(j))).unwrap_or(1);
+        match want.cmp(&b) {
+            std::cmp::Ordering::Equal => out.copy_from_slice(&f),
+            std::cmp::Ordering::Greater => { out[..k * 2].copy_from_slice(&f[..k * 2]); out[k * 2..].copy_from_slice(&f[(k + 1) * 2..]); }
+            std::cmp::Ordering::Less => { out[..(k + 1) * 2].copy_from_slice(&f[..(k + 1) * 2]); out[(k + 1) * 2..].copy_from_slice(&f[k * 2..]); }
+        }
+        out
     }
 }
 
@@ -466,7 +518,8 @@ fn media_feed(f: Feed, path: String, looping: bool) {
         let mut c = crate::engine::cmd(&ff);
         c.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-re"]);
         if looping { c.args(["-stream_loop", "-1"]); }
-        c.args(["-i", path.as_str(), "-vn", "-ac", "2", "-ar", "48000", "-f", "f32le", "pipe:1"])
+        // Each decoded packet goes out as it's ready (not 85 ms at a time), so the mixer gets the sound evenly.
+        c.args(["-i", path.as_str(), "-vn", "-ac", "2", "-ar", "48000", "-flush_packets", "1", "-f", "f32le", "pipe:1"])
             .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
         let Ok(mut child) = c.spawn() else { f.problem(Some("Couldn't play this file".into())); f.wait(5000); continue };
         crate::engine::adopt(&child);

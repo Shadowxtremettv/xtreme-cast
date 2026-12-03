@@ -321,21 +321,78 @@ fn ddagrab_works(ff: &PathBuf) -> bool {
 }
 
 /// The H.264 encoder to use: the chosen vendor's if it works, otherwise the first that does — hardware first
-/// (NVIDIA, AMD, Intel, then Windows' own Media Foundation encoder), x264 (CPU) last.
+/// (NVIDIA, AMD, Intel), then x264 (CPU), then Windows' own Media Foundation encoder (also CPU) last.
 fn pick_encoder(ff: &PathBuf, wanted: &str) -> Option<&'static str> {
     let first = match wanted { w if w.starts_with("nvenc") => "h264_nvenc", w if w.starts_with("amf") => "h264_amf", w if w.starts_with("qsv") => "h264_qsv", "x264" => "libx264", _ => "h264_nvenc" };
-    let order = [first, "h264_nvenc", "h264_amf", "h264_qsv", "h264_mf", "libx264"];
+    // x264 before Windows' encoder: that one can't hold a constant bitrate (a still picture went out at ~10 kb/s).
+    let order = [first, "h264_nvenc", "h264_amf", "h264_qsv", "libx264", "h264_mf"];
     order.into_iter().find(|c| encoder_works(ff, c))
 }
 
-/// Video encoder arguments for the stream, from Settings → Output. `bitrate_kbps` / `vbr` let the recording
-/// use its own quality (a higher bitrate, not capped).
-fn encoder_args(codec: &str, p: &Plan) -> Vec<String> { encoder_args_at(codec, p, p.bitrate, false) }
+/// This FFmpeg's help for an encoder (its own options), looked up once.
+fn encoder_help(ff: &PathBuf, codec: &str) -> String {
+    static CACHE: OnceLock<Mutex<std::collections::HashMap<String, String>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(Default::default()));
+    let key = format!("{}|{codec}", ff.display());
+    if let Some(v) = lock(cache).get(&key) { return v.clone(); }
+    let help = cmd(ff).args(["-hide_banner", "-h", &format!("encoder={codec}")]).stdin(Stdio::null()).stderr(Stdio::null()).output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default();
+    lock(cache).insert(key, help.clone());
+    help
+}
 
-fn encoder_args_at(codec: &str, p: &Plan, bitrate_kbps: u32, vbr: bool) -> Vec<String> {
+/// Options that keep a CBR stream really constant, like OBS: filler when the picture is still (otherwise a
+/// "Starting soon" screen goes out at ~10 kb/s and Twitch shows the bitrate dropping out). Each is used only if
+/// this FFmpeg has it (an older one would refuse to start).
+pub(crate) fn cbr_fill(ff: &PathBuf, codec: &str) -> Vec<(&'static str, &'static str)> {
+    let want: &[(&'static str, &'static str)] = match codec {
+        "h264_nvenc" => &[("cbr_padding", "1")],
+        "h264_amf" => &[("filler_data", "1"), ("enforce_hrd", "1")],
+        "libx264" => &[("x264-params", "nal-hrd=cbr:force-cfr=1")],
+        _ => &[],
+    };
+    if want.is_empty() { return vec![]; }
+    let help = encoder_help(ff, codec);
+    let fill: Vec<(&'static str, &'static str)> = want.iter().filter(|(k, _)| help.contains(&format!("-{k} "))).copied().collect();
+    if fill.is_empty() { return fill; }
+    // And the graphics driver takes them (a short test encode, once).
+    static OK: OnceLock<Mutex<std::collections::HashMap<String, bool>>> = OnceLock::new();
+    let key = format!("{}|{codec}", ff.display());
+    let known = lock(OK.get_or_init(Default::default)).get(&key).copied();
+    let ok = known.unwrap_or_else(|| {
+        let mut a: Vec<String> = ["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=256x144:r=30", "-frames:v", "5", "-c:v", codec].iter().map(|s| s.to_string()).collect();
+        if codec != "libx264" { a.extend(["-rc".to_string(), "cbr".into()]); }
+        a.extend(["-b:v", "1000k", "-maxrate", "1000k", "-bufsize", "1000k"].iter().map(|s| s.to_string()));
+        for (k, v) in &fill { a.push(format!("-{k}")); a.push(v.to_string()); }
+        a.extend(["-f", "null", "-"].iter().map(|s| s.to_string()));
+        let ok = cmd(ff).args(&a).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().map(|s| s.success()).unwrap_or(false);
+        lock(OK.get_or_init(Default::default)).insert(key, ok);
+        ok
+    });
+    if ok { fill } else { vec![] }
+}
+
+/// FFmpeg can tell us each packet's size as it goes out (6.1 and later), for the real bitrate.
+fn has_packet_stats(ff: &PathBuf) -> bool {
+    static CACHE: OnceLock<Mutex<std::collections::HashMap<String, bool>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(Default::default()));
+    let key = ff.display().to_string();
+    if let Some(v) = lock(cache).get(&key) { return *v; }
+    let ok = cmd(ff).args(["-hide_banner", "-h", "long"]).stdin(Stdio::null()).stderr(Stdio::null()).output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).contains("-stats_mux_pre_fmt")).unwrap_or(false);
+    lock(cache).insert(key, ok);
+    ok
+}
+
+/// Video encoder arguments for the stream, from Settings → Output, with `fill` (cbr_fill) for a CBR stream.
+/// `bitrate_kbps` / `vbr` let the recording use its own quality (a higher bitrate, not capped).
+fn encoder_args(codec: &str, p: &Plan, fill: &[(&str, &str)]) -> Vec<String> { encoder_args_at(codec, p, p.bitrate, false, fill) }
+
+pub(crate) fn encoder_args_at(codec: &str, p: &Plan, bitrate_kbps: u32, vbr: bool, fill: &[(&str, &str)]) -> Vec<String> {
     let o = &p.opts;
     let kb = bitrate_kbps.max(500);
-    let (b, buf) = (format!("{kb}k"), format!("{}k", kb * 2));
+    // CBR's buffer is one second of the bitrate (what OBS and Twitch use); twice that let it swing 25 % over.
+    let (b, buf) = (format!("{kb}k"), format!("{kb}k"));
     let g = (p.fps * p.keyint_secs.clamp(1, 10)).to_string();
     let rc = if vbr { "VBR" } else if o.rate_control.is_empty() { "CBR" } else { o.rate_control.as_str() };
     let profile = match o.profile.as_str() { "main" | "baseline" | "high" => o.profile.as_str(), _ => "high" };
@@ -367,7 +424,10 @@ fn encoder_args_at(codec: &str, p: &Plan, bitrate_kbps: u32, vbr: bool) -> Vec<S
     }
     if rc == "CQP" { push(&["-g", &g]); }
     else if rc == "VBR" { push(&["-b:v", &b, "-g", &g]); }
-    else { push(&["-b:v", &b, "-maxrate", &b, "-bufsize", &buf, "-g", &g]); }
+    else {
+        push(&["-b:v", &b, "-maxrate", &b, "-bufsize", &buf, "-g", &g]);
+        for (k, v) in fill { push(&[&format!("-{k}"), v]); }
+    }
     push(&["-pix_fmt", "yuv420p", "-flags", "+global_header"]);
     a
 }
@@ -1269,6 +1329,9 @@ pub fn start_at(inst: usize, plan: Plan, layout: Layout) -> Result<(), String> {
     // The recording: in the same encode ("Same as stream"), or its own higher-quality encode (hardware
     // encoders only, so the CPU isn't doing two encodes).
     let rec_own = plan.record.as_ref().and_then(|_| if software { None } else { rec_bitrate(&plan.opts.rec_quality, plan.bitrate) });
+    // The stream's bytes so far, counted from FFmpeg's per-packet sizes (when it can give them).
+    let counted = !relay_only && !targets.is_empty() && has_packet_stats(&ff);
+    let sent = Arc::new(AtomicU64::new(0));
     let rec_path = plan.record.as_ref().map(|r| r.to_string_lossy().replace('\\', "/"));
     let (mux, _) = rec_muxer(&plan.opts.rec_format);
     if let (Some(r), None) = (&rec_path, rec_own) { targets.push(format!("[{mux}:onfail=ignore]{r}")); }
@@ -1277,12 +1340,14 @@ pub fn start_at(inst: usize, plan: Plan, layout: Layout) -> Result<(), String> {
     args.extend(["-f", "s16le", "-ar", "48000", "-ac", "2", "-thread_queue_size", "256", "-i", &format!("tcp://127.0.0.1:{ap}")].iter().map(|s| s.to_string()));
     if !targets.is_empty() {
         args.extend(["-map", "0:v", "-map", "1:a"].iter().map(|s| s.to_string()));
-        args.extend(encoder_args(codec, &plan));
+        args.extend(encoder_args(codec, &plan, &cbr_fill(&ff, codec)));
+        // Every packet's size on stderr, for the bitrate really going out (FFmpeg can't say with several outputs).
+        if counted { args.extend(["-stats_mux_pre", "pipe:2", "-stats_mux_pre_fmt", "xcpkt {size}"].iter().map(|s| s.to_string())); }
         args.extend(["-c:a", "aac", "-b:a", &format!("{}k", plan.audio_bitrate.clamp(64, 320)), "-ar", "48000", "-f", "tee", &targets.join("|")].iter().map(|s| s.to_string()));
     }
     if let (Some(r), Some(kb)) = (&rec_path, rec_own) {
         args.extend(["-map", "0:v", "-map", "1:a"].iter().map(|s| s.to_string()));
-        args.extend(encoder_args_at(codec, &plan, kb, true));
+        args.extend(encoder_args_at(codec, &plan, kb, true, &[]));
         let mut m: Vec<String> = vec!["-c:a".into(), "aac".into(), "-b:a".into(), "320k".into(), "-ar".into(), "48000".into()];
         let (f, flags) = match plan.opts.rec_format.as_str() { "Hybrid MP4" => ("mp4", Some("+frag_keyframe+empty_moov+default_base_moof")), "MP4" => ("mp4", Some("+faststart")), "MOV" => ("mov", Some("+faststart")), _ => ("matroska", None) };
         m.extend(["-f".into(), f.into()]);
@@ -1357,15 +1422,17 @@ pub fn start_at(inst: usize, plan: Plan, layout: Layout) -> Result<(), String> {
     // Progress (frame=, fps=, bitrate=, drop_frames=, progress=) every second.
     if let Some(out) = enc.as_mut().and_then(|e| e.stdout.take()) {
         let target = plan.bitrate as f64 + plan.audio_bitrate as f64;
+        let sent = sent.clone();
         std::thread::Builder::new().name("engine-progress".into()).spawn(move || {
             // Bitrate: FFmpeg reports it as N/A when sending to several places at once, so it's worked out
-            // from the bytes written (total_size) between updates, or shown as the target while frames flow.
+            // from the packets' sizes (or the bytes written, total_size) between updates; the target as a last resort.
             let mut last_size: Option<(u64, Instant)> = None;
             for line in BufReader::new(out).lines().map_while(Result::ok) {
                 let Some((k, v)) = line.split_once('=') else { continue };
                 let v = v.trim();
                 if k == "total_size" {
-                    if let Ok(n) = v.parse::<u64>() {
+                    let n = if counted { Ok(sent.load(Ordering::Relaxed)) } else { v.parse::<u64>() };
+                    if let Ok(n) = n {
                         let now = Instant::now();
                         if let Some((p, t)) = last_size { let dt = now.duration_since(t).as_secs_f64(); if dt > 0.3 && n >= p { let kb = (n - p) as f64 * 8.0 / 1000.0 / dt; set_status_at(inst, |s| s.kbps = kb.round()); } }
                         last_size = Some((n, now));
@@ -1391,6 +1458,11 @@ pub fn start_at(inst: usize, plan: Plan, layout: Layout) -> Result<(), String> {
         let keys: Vec<String> = plan.outputs.iter().filter_map(|o| o.url.rsplit('/').next().map(str::to_string)).filter(|k| k.len() >= 4).collect();
         std::thread::Builder::new().name("engine-log".into()).spawn(move || {
             for line in BufReader::new(err).lines().map_while(Result::ok) {
+                // A packet going out (-stats_mux_pre): counted, not logged. (Its line can come out glued to a message.)
+                let line = match line.find("xcpkt ") {
+                    Some(i) => { let n = line[i + 6..].trim(); if let Ok(b) = n.parse::<u64>() { sent.fetch_add(b, Ordering::Relaxed); } if i == 0 { continue; } line[..i].to_string() }
+                    None => line,
+                };
                 let line = keys.iter().fold(line, |l, k| l.replace(k.as_str(), "••••"));
                 log(&line);
                 let low = line.to_lowercase();
@@ -1679,7 +1751,7 @@ pub fn record_start(plan: &Plan, path: &std::path::Path) -> Result<(), String> {
         args.extend(raw_video_input(w, h, fps, vp));
         args.extend(["-f", "s16le", "-ar", "48000", "-ac", "2", "-thread_queue_size", "256", "-i", &format!("tcp://127.0.0.1:{ap}")].iter().map(|s| s.to_string()));
         args.extend(["-map", "0:v", "-map", "1:a"].iter().map(|s| s.to_string()));
-        args.extend(encoder_args_at(codec, &p, own.unwrap_or(p.bitrate), own.is_some()));
+        args.extend(encoder_args_at(codec, &p, own.unwrap_or(p.bitrate), own.is_some(), &[]));
         let ab = if own.is_some() { 320 } else { p.audio_bitrate.clamp(64, 320) };
         args.extend(["-c:a".to_string(), "aac".into(), "-b:a".into(), format!("{ab}k"), "-ar".into(), "48000".into()]);
         let (f, flags) = match p.opts.rec_format.as_str() { "Hybrid MP4" => ("mp4", Some("+frag_keyframe+empty_moov+default_base_moof")), "MP4" => ("mp4", Some("+faststart")), "MOV" => ("mov", Some("+faststart")), _ => ("matroska", None) };
