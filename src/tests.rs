@@ -2761,3 +2761,32 @@ fn cbr_stream_args_hold_the_bitrate() {
     let rec = encoder_args_at("h264_nvenc", &plan, 30000, true, &[]);
     assert!(has(&rec, "-rc", "vbr") && !rec.iter().any(|s| s == "-cbr_padding" || s == "-bufsize"), "{rec:?}");
 }
+
+/// The heading font is built in (fonts.rs): seven Barlow Condensed faces, real woff2 files, inline, and nothing in
+/// the app asks Google Fonts for it any more (SignPath's privacy rule: no calls the user didn't choose).
+#[test]
+fn heading_font_is_built_in() {
+    use base64::Engine;
+    let css = crate::fonts::css();
+    assert_eq!(css.matches("@font-face").count(), 7);
+    for chunk in css.split("base64,").skip(1) {
+        let b64 = &chunk[..chunk.find(')').unwrap()];
+        let bytes = base64::engine::general_purpose::STANDARD.decode(b64).unwrap();
+        assert_eq!(&bytes[..4], b"wOF2", "each face is a woff2 file");
+    }
+    for (name, src) in [("main.rs", include_str!("main.rs")), ("styles.css", include_str!("../assets/styles.css"))] {
+        assert!(!src.contains("fonts.googleapis.com") && !src.contains("fonts.gstatic.com"), "{name} still loads Google Fonts");
+    }
+}
+
+/// "Check automatically" (Settings → Updates) is on for everyone who never touched it, including projects saved
+/// before the switch existed, and turning it off is kept.
+#[test]
+fn update_checks_default_on_and_can_be_turned_off() {
+    let old: ObsSettings = serde_json::from_str(r#"{"bitrate": 4500}"#).unwrap();
+    assert!(old.auto_update && old.bitrate == 4500);
+    let mut off = ObsSettings::default();
+    off.auto_update = false;
+    let back: ObsSettings = serde_json::from_str(&serde_json::to_string(&off).unwrap()).unwrap();
+    assert!(!back.auto_update);
+}

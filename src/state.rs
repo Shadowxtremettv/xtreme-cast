@@ -1236,6 +1236,8 @@ pub struct ObsSettings {
     pub ichirin: bool,
     /// More words for it to bleep ("word", or "word*" for every word starting with it), comma separated.
     pub bleep_words: String,
+    /// Settings → Updates: look for a new version when the app opens and every 6 hours (on unless turned off).
+    pub auto_update: bool,
 }
 
 impl Default for ObsSettings {
@@ -1251,7 +1253,7 @@ impl Default for ObsSettings {
             sample_rate: 48000, channels: "Stereo".into(),
             hotkeys: actions.iter().zip(keys).map(|(a, k)| (a.to_string(), k.to_string())).collect(),
             priority: "Normal".into(), color_format: "NV12".into(), color_space: "Rec. 709".into(), color_range: "Limited".into(),
-            stream_delay: false, stream_delay_s: 20, reconnect: true, reconnect_delay_s: 2, reconnect_max: 25, dynamic_bitrate: true, low_latency: false, front_camera: false, ichirin: false, bleep_words: String::new(),
+            stream_delay: false, stream_delay_s: 20, reconnect: true, reconnect_delay_s: 2, reconnect_max: 25, dynamic_bitrate: true, low_latency: false, front_camera: false, ichirin: false, bleep_words: String::new(), auto_update: true,
         }
     }
 }

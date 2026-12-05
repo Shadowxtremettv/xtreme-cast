@@ -1,0 +1,24 @@
+Privacy
+
+Xtreme Cast only connects to other computers for what you set up or ask for:
+
+- Streaming: the platforms you go live to (Twitch, YouTube, Kick or your own RTMP
+  server), and their chat and alerts when you link an account.
+
+- Your sources: web pages and widgets you add, opened in a hidden Edge window like
+  any browser would.
+
+- Update check: when it opens and every 6 hours it asks app.innovativeatlas.pro for
+  the newest version. Nothing about you is sent.
+  To turn it off: Settings > Updates > "Check automatically".
+
+- Helpers, downloaded the first time you use what needs them:
+  the streaming engine (FFmpeg, a gyan.dev build) from app.innovativeatlas.pro;
+  speech recognition for the word filter (Vosk) from GitHub and alphacephei.com;
+  background removal and avatar face tracking (Google's MediaPipe) from
+  storage.googleapis.com and cdn.jsdelivr.net; Live2D avatars (Live2D Cubism Core)
+  from cubism.live2d.com.
+
+It doesn't send usage data, crash reports or anything else.
+
+Full policy: https://github.com/Shadowxtremettv/xtreme-cast/blob/main/CODE_SIGNING.md

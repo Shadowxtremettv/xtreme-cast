@@ -1,9 +1,10 @@
 //! In-app updates. Checks https://app.innovativeatlas.pro/downloads/xtreme-cast/latest.json on start and
-//! every 6 hours. A build is only installed if its SHA-256 matches AND its Ed25519 signature over
+//! every 6 hours, unless "Check automatically" is off in Settings → Updates (AUTO_CHECK); "Check now" always works. A build is only installed if its SHA-256 matches AND its Ed25519 signature over
 //! "xtreme-cast|<platform>|<version>|<sha256>" checks out against PUBLIC_KEY below (the private key stays on
 //! the Atlas server; tools/release-xtreme-cast.mjs signs releases).
 //! Windows: downloads the new .exe, swaps it in for the running one and relaunches.
 //! Android: opens the .apk link in the browser to install (Android itself requires the same signing key).
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use dioxus::prelude::*;
@@ -11,6 +12,8 @@ use dioxus::prelude::*;
 pub const LATEST: &str = "https://app.innovativeatlas.pro/downloads/xtreme-cast/latest.json";
 const PUBLIC_KEY: &str = "P/qEHDTOzaKIsuUbXkZaR8rgsrKEvDi8wYmuTNVrf+g=";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Settings → Updates → "Check automatically" (ObsSettings::auto_update), mirrored here for the checker thread.
+pub static AUTO_CHECK: AtomicBool = AtomicBool::new(true);
 #[cfg(target_os = "android")] const PLATFORM: &str = "android";
 #[cfg(not(target_os = "android"))] const PLATFORM: &str = "windows";
 
@@ -142,12 +145,17 @@ pub fn use_updates(mut state: Signal<Update>, trigger: Signal<u32>, go: Signal<u
         let w = worker.clone();
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_secs(4));
+            // Every 6 hours while "Check automatically" is on; turned back on, it checks within half a minute.
+            // (A manual "Check now" runs in its own thread.)
+            let mut next = std::time::Instant::now();
             loop {
-                *w.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Update::Checking;
-                let r = check();
-                *w.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = r;
-                // Check again every 6 hours (a manual "Check now" runs in its own thread).
-                std::thread::sleep(Duration::from_secs(6 * 3600));
+                if AUTO_CHECK.load(Ordering::Relaxed) && std::time::Instant::now() >= next {
+                    *w.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Update::Checking;
+                    let r = check();
+                    *w.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = r;
+                    next = std::time::Instant::now() + Duration::from_secs(6 * 3600);
+                }
+                std::thread::sleep(Duration::from_secs(30));
             }
         });
     });

@@ -24,6 +24,8 @@ PrivilegesRequired=lowest
 OutputDir=..\dist
 OutputBaseFilename=XtremeCast-Setup-{#AppVersion}
 SetupIconFile=..\assets\icon\xtreme-cast.ico
+; What Xtreme Cast connects to and how to turn the update check off, shown before installing.
+InfoBeforeFile=privacy.txt
 UninstallDisplayIcon={app}\XtremeCast.exe
 UninstallDisplayName={#AppName}
 Compression=lzma2/ultra64

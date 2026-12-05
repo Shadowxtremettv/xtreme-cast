@@ -6,6 +6,7 @@
 mod state;
 mod telemetry;
 mod update;
+mod fonts;
 mod audio;
 mod dsp;
 mod censor;
@@ -52,7 +53,6 @@ use state::{Page, Sel, Studio};
 
 const CSS: &str = include_str!("../assets/styles.css");
 /// Atlas fonts (same as the dashboard); falls back to system fonts offline.
-const FONTS: &str = "https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,400;0,500;0,600;0,700;0,800;1,700;1,800&display=swap";
 
 /// Counters that ask the updater to check now / install now.
 #[derive(Clone, Copy)] pub struct UpdCheck(pub Signal<u32>);
@@ -128,6 +128,7 @@ fn App() -> Element {
     let upd = use_context_provider(|| Signal::new(update::Update::Idle));
     let upd_check = use_context_provider(|| UpdCheck(Signal::new(0u32)));
     let upd_go = use_context_provider(|| UpdGo(Signal::new(0u32)));
+    update::AUTO_CHECK.store(st.peek().obs.auto_update, std::sync::atomic::Ordering::Relaxed);
     update::use_updates(upd, upd_check.0, upd_go.0);
     let tel = use_context_provider(|| Signal::new(state::Telemetry { fps: 60.0, ..Default::default() }));
     let levels = use_context_provider(|| Signal::new(state::Levels::default()));
@@ -229,7 +230,7 @@ fn App() -> Element {
     use_hook(|| components::settings::apply_priority(&st.peek().obs.priority));
 
     rsx! {
-        link { rel: "stylesheet", href: FONTS }
+        style { {fonts::css()} }
         style { {CSS} }
         div { class: "{class}", tabindex: "-1", "data-mtab": "{mtab}",
             onkeydown: move |e: KeyboardEvent| {

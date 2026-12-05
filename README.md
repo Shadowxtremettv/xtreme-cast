@@ -24,6 +24,7 @@ Other people's work it uses:
 
 - `vendor/dioxus-desktop`: Dioxus's desktop crate with a small patch, under MIT or Apache-2.0
   ([LICENSE-MIT](vendor/dioxus-desktop/LICENSE-MIT), [LICENSE-APACHE](vendor/dioxus-desktop/LICENSE-APACHE)).
+- Barlow Condensed (the heading font, built in): SIL Open Font License 1.1 ([assets/fonts/OFL.txt](assets/fonts/OFL.txt)).
 - FFmpeg (a gyan.dev build, GPL-3.0) and Vosk speech recognition (Apache-2.0) are downloaded
   when first needed, not included.
 - The Live2D avatar loads Live2D Cubism Core from Live2D's site when used. Cubism Core isn't open source and isn't

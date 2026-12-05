@@ -142,6 +142,7 @@ fn General() -> Element {
                 h3 { "Updates" }
                 p { class: "upd-line",
                     match &u {
+                        Update::Idle if !st.read().obs.auto_update => rsx! { "Automatic checks are off. Click Check now to look for a new version." },
                         Update::Idle | Update::Checking => rsx! { "Checking for updates…" },
                         Update::UpToDate => rsx! { span { class: "okc", "✓ " } "You're on the newest version ({crate::update::VERSION})." },
                         Update::Available { build, .. } => rsx! { b { class: "goldc", "Version {build.version} is ready." } },
@@ -167,7 +168,12 @@ fn General() -> Element {
                     }
                     button { class: "pill sm ghost", disabled: matches!(u, Update::Checking | Update::Downloading { .. } | Update::Installing), onclick: move |_| check += 1, Icon { name: "reset" } "Check now" }
                 }
-                p { class: "muted small", if cfg!(target_os = "android") { "Updates download in your browser; open the file to install it over this version." } else { "Updates are checked when the app opens and every 6 hours. Each one is checked against Atlas's signature before it's installed." } }
+                div { class: "sect-h", b { "Check automatically" }
+                    Switch { on: st.read().obs.auto_update, label: "Check for updates automatically",
+                        onchange: move |v: bool| { st.write().obs.auto_update = v; crate::update::AUTO_CHECK.store(v, std::sync::atomic::Ordering::Relaxed); } } }
+                p { class: "muted small",
+                    if st.read().obs.auto_update { "Xtreme Cast asks app.innovativeatlas.pro for the newest version when it opens and every 6 hours (nothing about you is sent). " } else { "Xtreme Cast only looks for a new version when you click Check now. " }
+                    if cfg!(target_os = "android") { "Updates download in your browser; open the file to install it over this version." } else { "Each update is checked against Atlas's signature before it's installed." } }
             }
             div { class: "glass card-in",
                 h3 { "Scenes from other apps" }
