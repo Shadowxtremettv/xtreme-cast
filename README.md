@@ -29,4 +29,5 @@ Other people's work it uses:
 - The Live2D avatar loads Live2D Cubism Core from Live2D's site when used. Cubism Core isn't open source and isn't
   included; it's under the Live2D Proprietary Software License.
 
-Code signing: see [CODE_SIGNING.md](CODE_SIGNING.md).
+Code signing: Windows releases are to be signed with free code signing provided by [SignPath.io](https://signpath.io),
+certificate by [SignPath Foundation](https://signpath.org). Policy, team and privacy: [CODE_SIGNING.md](CODE_SIGNING.md).
