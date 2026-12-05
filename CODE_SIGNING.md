@@ -12,6 +12,21 @@ Free code signing provided by [SignPath.io](https://signpath.io), certificate by
 Only files built from this repository by its public build workflow (GitHub Actions). Nothing built on a personal
 PC is signed, and nothing from other projects (FFmpeg, Vosk) is signed as ours.
 
+## How releases are built and signed
+
+`.github/workflows/build.yml` runs on GitHub's Windows machines for every change: the tests, then
+`XtremeCast-Studio-X.Y.Z.exe` (also what the in-app updater downloads) and `XtremeCast-Setup-X.Y.Z.exe` (Inno
+Setup). A release is a tag like `v0.2.21` that matches the version in `Cargo.toml`. For a release tag the workflow
+sends two signing requests to SignPath, each approved by hand: the app first (so the installer carries the signed
+app), then the installer. The Android app isn't built or signed there.
+
+The signing steps only run once the repository has the SignPath settings (variables `SIGNPATH_ORGANIZATION_ID`,
+`SIGNPATH_PROJECT_SLUG`, `SIGNPATH_POLICY_SLUG`, secret `SIGNPATH_API_TOKEN`). Until then it only builds.
+
+Not covered: FFmpeg and the other helpers Xtreme Cast downloads on first use are other projects' files and keep
+their own publishers' signatures (or none). Open question for SignPath: Inno Setup's uninstaller (`unins000.exe`),
+which the installer writes at install time, isn't signed yet.
+
 ## Team
 
 - Committers and reviewers: _to fill in (GitHub accounts)_

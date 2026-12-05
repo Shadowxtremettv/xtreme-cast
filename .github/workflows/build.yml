@@ -1,0 +1,118 @@
+# Builds Xtreme Cast (Windows) on GitHub's Windows machines from this repository only: the tests, the app and its
+# installer. The Android app isn't built here.
+#
+# Releases (a tag like v0.2.21, matching the version in Cargo.toml) are also code-signed through SignPath, once the
+# repository has these settings (Settings > Secrets and variables > Actions):
+#   variables  SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG, SIGNPATH_POLICY_SLUG
+#   secret     SIGNPATH_API_TOKEN
+# Until then every run just builds, and the files it uploads are unsigned.
+# Signing is two requests: the app first (the in-app updater downloads it on its own, and the installer carries
+# it), then the installer. FFmpeg and the other helpers the app downloads later are other projects' files and are
+# never signed here.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_VERSION: "1.100.0"
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Rust ${{ env.RUST_VERSION }}
+        run: |
+          rustup toolchain install $env:RUST_VERSION --profile minimal
+          rustup default $env:RUST_VERSION
+
+      - name: Version
+        id: version
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if ($env:GITHUB_REF -like 'refs/tags/v*' -and "v$v" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME doesn't match Cargo.toml $v" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Tests
+        shell: cmd
+        run: .github\msvc.cmd cargo test --release --locked -- --test-threads=1
+
+      - name: Build the app
+        shell: cmd
+        run: .github\msvc.cmd cargo build --release --locked
+
+      - name: Collect the app
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target\release\xtreme-cast.exe "dist\XtremeCast-Studio-${{ steps.version.outputs.version }}.exe"
+
+      - name: Upload the app for signing
+        id: app
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-unsigned
+          path: dist/XtremeCast-Studio-*.exe
+          if-no-files-found: error
+
+      - name: Sign the app (SignPath)
+        if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.app.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: dist
+
+      - name: Build the installer
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc /Q "/DAppVersion=${{ steps.version.outputs.version }}" installer\xtreme-cast.iss
+          if ($LASTEXITCODE) { throw "The installer didn't build" }
+
+      - name: Upload the installer for signing
+        id: setup
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-unsigned
+          path: dist/XtremeCast-Setup-*.exe
+          if-no-files-found: error
+
+      - name: Sign the installer (SignPath)
+        if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.setup.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: dist
+
+      - name: Upload the release files
+        uses: actions/upload-artifact@v4
+        with:
+          name: xtreme-cast-${{ steps.version.outputs.version }}
+          path: |
+            dist/XtremeCast-Studio-*.exe
+            dist/XtremeCast-Setup-*.exe
+          if-no-files-found: error
