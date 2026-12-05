@@ -652,7 +652,15 @@ fn obs_import_ports_everything() {
     // 2560×1440 OBS canvas → 1920×1080 here (×0.75).
     let game = find("Game");
     assert_eq!((game.kind, game.dev.as_str(), game.dev_label.as_str()), (Kind::Game, "exe:VRChat.exe", "VRChat"));
-    assert_eq!((game.x, game.y, game.w, game.h), (0.0, 0.0, 1920.0, 1080.0));
+    // A game is taken to be the main monitor's size, fitted into its 2560×1440 bounds: the whole frame on a 16:9
+    // screen, with bars on any other shape (GitHub's build machines have a 1024×768 one).
+    let (mw, mh) = crate::scene_import::monitors().into_iter().find(|m| m.2).map(|m| m.1).unwrap_or((1920.0, 1080.0));
+    let fit = (1920.0 / mw).min(1080.0 / mh);
+    let (gw, gh) = (mw * fit, mh * fit);
+    let want = ((1920.0 - gw) / 2.0, (1080.0 - gh) / 2.0, gw, gh);
+    let got = (game.x, game.y, game.w, game.h);
+    let near = (got.0 - want.0).abs() < 0.01 && (got.1 - want.1).abs() < 0.01 && (got.2 - want.2).abs() < 0.01 && (got.3 - want.3).abs() < 0.01;
+    assert!(near, "game {got:?}, expected {want:?} for a {mw}×{mh} main monitor");
     let frame = find("Frame");
     assert_eq!(frame.kind, Kind::Scene);
     assert_eq!(frame.scene_ref, s.scenes[2].id, "nested scene points at the Frame scene");
