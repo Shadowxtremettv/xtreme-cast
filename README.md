@@ -32,7 +32,5 @@ Other people's work it uses:
 
 ## Code signing policy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)
-
-Windows releases are to be signed once SignPath Foundation accepts the project. The full policy, the team and the
-privacy policy: [Code signing policy](CODE_SIGNING.md).
+Windows releases aren't code-signed, so SmartScreen may warn about them and Smart App Control may block them. How
+releases are built, the team and the privacy policy: [Code signing policy](CODE_SIGNING.md).

@@ -1,11 +1,11 @@
 # Builds Xtreme Cast (Windows) on GitHub's Windows machines from this repository only: the tests, the app and its
 # installer. The Android app isn't built here.
 #
-# Releases (a tag like v0.2.21, matching the version in Cargo.toml) are also code-signed through SignPath, once the
-# repository has these settings (Settings > Secrets and variables > Actions):
+# Code signing is switched off. The SignPath steps below only run for a release (a tag like v0.2.21, matching the
+# version in Cargo.toml) when the repository has these settings (Settings > Secrets and variables > Actions):
 #   variables  SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG, SIGNPATH_POLICY_SLUG
 #   secret     SIGNPATH_API_TOKEN
-# Until then every run just builds, and the files it uploads are unsigned.
+# It doesn't (SignPath Foundation declined the project in December 2026), so every run just builds, unsigned.
 # Signing is two requests: the app first (the in-app updater downloads it on its own, and the installer carries
 # it), then the installer. FFmpeg and the other helpers the app downloads later are other projects' files and are
 # never signed here.
